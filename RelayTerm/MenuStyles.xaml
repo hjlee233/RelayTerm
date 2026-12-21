@@ -31,6 +31,7 @@
      <Border x:Name="Bar" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
       <DockPanel LastChildFill="True">
        <Grid x:Name="CheckSlot" Width="22">
+        <ContentPresenter Content="{TemplateBinding Icon}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
         <TextBlock x:Name="Check" Text="✓" FontFamily="Segoe UI Symbol" Visibility="Collapsed" VerticalAlignment="Center"/>
        </Grid>
        <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="›" FontSize="15" Margin="22,0,0,0" Visibility="Collapsed"/>

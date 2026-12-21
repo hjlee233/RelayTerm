@@ -23,17 +23,21 @@ internal partial class SessionDialog : Window
     private readonly Profile? original;
     private readonly bool savedPassword;
     private byte[]? replacement;
+    private bool forgetRequested;
+    private bool connectAfterSave;
     private Profile? result;
     private (string Name, string Parent)? folderResult;
 
     public static Profile? EditSession(Window owner, IReadOnlyList<string> folders,
-        string parent, Profile? original, out byte[]? newPassword)
+        string parent, Profile? original, out byte[]? newPassword, out bool connect)
     {
         var dialog = new SessionDialog(owner, folders, parent, original, false, null);
         newPassword = null;
+        connect = false;
         try
         {
             if (dialog.ShowDialog() != true) return null;
+            connect = dialog.connectAfterSave;
             newPassword = dialog.replacement;
             dialog.replacement = null;
             return dialog.result;
@@ -73,17 +77,17 @@ internal partial class SessionDialog : Window
             Title = originalPath == null ? "새 폴더" : "폴더 편집";
             NameLabel.Text = "폴더 이름";
             ItemName.Text = Path.GetFileName(originalPath) ?? "";
-            Connection.Visibility = Visibility.Collapsed;
+            SettingsTabs.Visibility = SaveAndConnect.Visibility = Visibility.Collapsed;
         }
         else
         {
-            Title = original == null ? "새 SSH 세션" : "SSH 세션 편집";
+            Title = original == null ? "새 세션" : "세션 설정";
             SizeToContent = SizeToContent.Manual;
             ResizeMode = ResizeMode.CanResize;
             MinWidth = 460;
             MinHeight = 380;
-            Width = Math.Min(560, SystemParameters.WorkArea.Width);
-            Height = Math.Min(652, MaxHeight);
+            Width = Math.Min(584, SystemParameters.WorkArea.Width);
+            Height = Math.Min(580, MaxHeight);
             Sftp.LoadSettings(original?.Sftp ?? new SftpSettings());
             ItemName.Text = original?.Name ?? "";
             Host.Text = original?.Host ?? "";
@@ -93,6 +97,7 @@ internal partial class SessionDialog : Window
                 originalKey = Path.GetFullPath(original.Identity, AppContext.BaseDirectory);
             Identity.Text = originalKey ?? "";
             savedPassword = original?.CredentialId != null && PasswordVault.Exists(original);
+            ForgetPassword.Visibility = original?.CredentialId != null ? Visibility.Visible : Visibility.Collapsed;
             SavePassword.IsChecked = savedPassword && original?.Auth == AuthMode.Password;
             AuthChoice.SelectedItem = original?.Auth switch
             {
@@ -103,7 +108,7 @@ internal partial class SessionDialog : Window
                 _ => Automatic
             };
             AuthChoice.SelectionChanged += (_, _) => UpdateAuth();
-            SavePassword.Checked += (_, _) => { UpdateAuth(); Secret.Focus(); };
+            SavePassword.Checked += (_, _) => { forgetRequested = false; UpdateAuth(); Secret.Focus(); };
             SavePassword.Unchecked += (_, _) => UpdateAuth();
             Secret.PasswordChanged += (_, _) =>
             {
@@ -131,8 +136,11 @@ internal partial class SessionDialog : Window
     {
         bool password = Authentication == AuthMode.Password;
         PasswordFields.Visibility = password ? Visibility.Visible : Visibility.Collapsed;
-        KeyFields.Visibility = Authentication is AuthMode.Auto or AuthMode.PublicKey or AuthMode.Ask
+        bool usesKey = Authentication is AuthMode.Auto or AuthMode.PublicKey or AuthMode.Ask;
+        KeyFields.Visibility = usesKey || originalKey != null || !string.IsNullOrWhiteSpace(Identity.Text)
             ? Visibility.Visible : Visibility.Collapsed;
+        KeyLabel.Text = usesKey ? "PEM 개인 키 (선택)" : "PEM 개인 키 (현재 인증 방식에서는 사용 안 함)";
+        ForgetPassword.IsEnabled = SavePassword.IsChecked == true || (original?.CredentialId != null && !savedPassword && !forgetRequested);
         UserLabel.Text = password ? "사용자 이름 (필수)" : "사용자 이름 (선택)";
         if (!password || SavePassword.IsChecked != true) Secret.Clear();
         Error.Visibility = Visibility.Collapsed;
@@ -156,8 +164,9 @@ internal partial class SessionDialog : Window
             AuthMode.Ask => "연결할 때마다 인증 방식을 선택합니다. 개인 키를 지정해 두면 키 인증에 사용할 수 있습니다.",
             _ => "개인 키 파일의 경로만 저장합니다. 비워 두면 OpenSSH 기본 인증을 사용합니다."
         };
-        if (savedPassword && (Authentication != AuthMode.Password || SavePassword.IsChecked != true))
-            AuthHint.Text += " 저장하면 이 세션의 기존 비밀번호 연결이 해제됩니다.";
+        if (original?.CredentialId != null && (Authentication != AuthMode.Password || forgetRequested ||
+            (savedPassword && SavePassword.IsChecked != true)))
+            AuthHint.Text += " 저장하면 기존 비밀번호가 삭제됩니다.";
     }
 
     // Caller owns the returned bytes and must zero them after use.
@@ -202,14 +211,18 @@ internal partial class SessionDialog : Window
 
     private void ClearKey(object sender, RoutedEventArgs e) => Identity.Clear();
 
+    private void Forget(object sender, RoutedEventArgs e)
+    {
+        forgetRequested = true;
+        SavePassword.IsChecked = false;
+        UpdateAuth();
+    }
+
     private void Reject(Control control, string message)
     {
-        if (SshFields.IsAncestorOf(control)) SshTab.IsChecked = true;
-        if (Sftp.IsAncestorOf(control)) SftpTab.IsChecked = true;
         Error.Text = message;
         Error.Visibility = Visibility.Visible;
-        control.Focus();
-        control.BringIntoView();
+        SettingsNavigation.FocusField(SettingsTabs, control);
         if (control is TextBox input) input.SelectAll();
     }
 
@@ -227,7 +240,7 @@ internal partial class SessionDialog : Window
             Reject(ParentFolder, "이동할 수 있는 상위 폴더를 선택하세요.");
             return;
         }
-        if (Connection.Visibility == Visibility.Collapsed)
+        if (SettingsTabs.Visibility == Visibility.Collapsed)
         {
             string path = Path.Combine(parent, name);
             if (!Same(path, originalPath) && folders.Any(f => Same(f, path)))
@@ -250,10 +263,8 @@ internal partial class SessionDialog : Window
                 Reject(User, "비밀번호 인증에 사용할 사용자 이름을 입력하세요.");
                 return;
             }
-            string? key = Authentication is AuthMode.Password or AuthMode.Interactive
-                ? original?.Identity : string.IsNullOrWhiteSpace(Identity.Text) ? null : Identity.Text.Trim();
-            if (Authentication is AuthMode.Auto or AuthMode.PublicKey or AuthMode.Ask &&
-                key != null && key != originalKey && !Profile.LocalKeyExists(key))
+            string? key = string.IsNullOrWhiteSpace(Identity.Text) ? null : Identity.Text.Trim();
+            if (key != null && key != originalKey && !Profile.LocalKeyExists(key))
             {
                 Reject(Identity, "로컬 드라이브에 있는 개인 키 파일의 전체 경로를 입력하거나 선택하세요.");
                 return;
@@ -286,6 +297,16 @@ internal partial class SessionDialog : Window
                     return;
                 }
             }
+            // A portable copy may have a credential reference unavailable on this PC.
+            if (original?.CredentialId != null && profile.CredentialId == null && replacement == null)
+            {
+                if (!savedPassword && !forgetRequested && Authentication == AuthMode.Password && profile.SameTarget(original))
+                    profile = profile with { CredentialId = original.CredentialId };
+                else if (MessageBox.Show(this, "이 설정을 저장하면 기존 비밀번호가 삭제됩니다. 계속하시겠습니까?",
+                    "저장된 비밀번호 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                    != MessageBoxResult.Yes) return;
+            }
+            connectAfterSave = sender == SaveAndConnect;
             result = original == null ? profile : profile with { Sftp = transfer.ForEdit(original, profile) };
         }
         DialogResult = true;

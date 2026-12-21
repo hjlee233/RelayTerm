@@ -148,4 +148,50 @@
       </Trigger>
     </Style.Triggers>
   </Style>
+  <Style x:Key="SettingsTabsStyle" TargetType="TabControl">
+    <Setter Property="ItemContainerStyle">
+      <Setter.Value>
+        <Style TargetType="TabItem">
+          <Setter Property="Foreground" Value="{DynamicResource Mute}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="TabItem">
+                <Border x:Name="HeaderBox" Background="Transparent" BorderBrush="Transparent"
+                        BorderThickness="0,0,0,3" Padding="16,9,16,7">
+                  <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="HeaderBox" Property="Background" Value="{DynamicResource Hover}"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="HeaderBox" Property="BorderBrush" Value="{DynamicResource Teal}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                    <Setter TargetName="HeaderBox" Property="TextElement.FontWeight" Value="SemiBold"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="HeaderBox" Property="Background" Value="{DynamicResource Selection}"/>
+                    <Setter TargetName="HeaderBox" Property="TextElement.Foreground" Value="{DynamicResource SelectedInk}"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TabControl">
+          <DockPanel KeyboardNavigation.TabNavigation="Local">
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+              <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" HorizontalAlignment="Left"/>
+            </Border>
+            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
+                              KeyboardNavigation.TabIndex="2" Margin="0,15,0,0"/>
+          </DockPanel>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>

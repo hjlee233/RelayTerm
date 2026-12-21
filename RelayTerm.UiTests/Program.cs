@@ -542,6 +542,7 @@ internal static partial class TabTests
         var file = (string)store.GetType().GetProperty("FilePath").GetValue(store);
         Check(Path.GetDirectoryName(file) == Path.Combine(AppContext.BaseDirectory, "Config"),
             "theme settings use test config");
+        CheckSessionMenus(store, file);
         var profiles = new[] { new Profile("a", "Lab", ShellKind.Cmd), new Profile("b", @"Lab\Sub", ShellKind.Cmd),
             new Profile("c", "Lab", ShellKind.Cmd), new Profile("d", "Lab", ShellKind.Cmd),
             new Profile("e", "LabOther", ShellKind.Cmd) };

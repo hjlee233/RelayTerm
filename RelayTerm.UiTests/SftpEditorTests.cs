@@ -20,8 +20,15 @@ internal static partial class TabTests
             foreach (var dialog in new[] { single, batch })
             {
                 bool multiple = dialog == batch;
-                var choice = (RadioButton)dialog.FindName("SftpTab");
-                choice.IsChecked = true;
+                var content = (FrameworkElement)dialog.Content;
+                content.Measure(new Size(660, 660));
+                content.Arrange(new Rect(0, 0, 660, 660));
+                var tabs = (TabControl)dialog.FindName("SettingsTabs");
+                var ssh = (TabItem)dialog.FindName("SshTab");
+                var choice = (TabItem)dialog.FindName("SftpTab");
+                Check(tabs.Items.Count == 2 && tabs.Items[0] == ssh && tabs.Items[1] == choice &&
+                    ssh.IsSelected && tabs.SelectedItem == ssh, dialog.Title + " starts on the SSH settings tab");
+                choice.IsSelected = true;
                 if (multiple)
                 {
                     var enable = (CheckBox)dialog.FindName("ApplySftp");
@@ -32,15 +39,16 @@ internal static partial class TabTests
                 var editor = (UserControl)dialog.FindName("Sftp");
                 T Control<T>(string name) => (T)editor.FindName(name);
                 var folder = Control<TextBox>("Folder");
-                Check(choice.IsChecked == true && folder.Text == "~/incoming" &&
+                Check(choice.IsSelected && tabs.SelectedItem == choice && folder.Text == "~/incoming" &&
                     Control<CheckBox>("HideDialog").IsChecked == true && Control<CheckBox>("KeepAlive").IsChecked == true &&
                     Control<TextBox>("User").Text == "transfer" && Control<ComboBox>("Conflict").SelectedIndex == 1,
                     dialog.Title + " loads saved SFTP settings");
                 folder.Text = "../invalid";
+                ssh.IsSelected = true;
                 var action = (Button)dialog.FindName(multiple ? "Review" : "Save");
                 action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(((TextBlock)dialog.FindName("Error")).Visibility == Visibility.Visible && choice.IsChecked == true,
-                    dialog.Title + " rejects unsafe SFTP path");
+                Check(((TextBlock)dialog.FindName("Error")).Visibility == Visibility.Visible && choice.IsSelected,
+                    dialog.Title + " returns to SFTP tab for an unsafe path");
                 folder.Text = "/test/한글 폴더";
                 Control<ComboBox>("Conflict").SelectedIndex = 2;
                 Control<CheckBox>("UseSshAuth").IsChecked = true;

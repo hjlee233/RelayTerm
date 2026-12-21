@@ -37,11 +37,11 @@
           <Button x:Name="Back" DockPanel.Dock="Left" Content="이전" Click="GoBack" MinWidth="72"
                   Visibility="Collapsed" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="취소" MinWidth="70" IsCancel="True" Margin="0,0,8,0"/>
             <Button x:Name="Review" Content="변경 내용 확인" Click="ReviewChanges"
                     Style="{StaticResource Accent}" MinWidth="105"/>
             <Button x:Name="Save" Content="일괄 저장" Click="Apply" Visibility="Collapsed"
                     Style="{StaticResource Accent}" MinWidth="105"/>
+            <Button Content="취소" MinWidth="70" IsCancel="True" Margin="8,0,0,0"/>
           </StackPanel>
         </DockPanel>
       </StackPanel>
@@ -84,86 +84,83 @@
             </ListBox.ItemTemplate>
           </ListBox>
         </Border>
-        <StackPanel x:Name="Editor" Margin="0,14,0,0">
-          <Border Background="{DynamicResource Panel}" Padding="3" Margin="0,0,0,12"
-                  CornerRadius="{DynamicResource Round}">
-            <UniformGrid Rows="1">
-              <RadioButton x:Name="SshTab" Content="SSH 인증" IsChecked="True"/>
-              <RadioButton x:Name="SftpTab" Content="SFTP 업로드"/>
-            </UniformGrid>
-          </Border>
-          <StackPanel x:Name="SshFields"
-                      Visibility="{Binding IsChecked, ElementName=SshTab, Converter={StaticResource ToVisibility}}">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="101"/>
-                <ColumnDefinition Width="145"/>
-                <ColumnDefinition/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="44"/>
-                <RowDefinition Height="44"/>
-                <RowDefinition Height="44"/>
-                <RowDefinition Height="44"/>
-              </Grid.RowDefinitions>
-              <TextBlock Text="인증 방식" Style="{StaticResource Caption}"/>
-              <ComboBox x:Name="AuthChoice" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
-                        AutomationProperties.Name="인증 방식">
-                <ComboBoxItem Content="기존 설정 유지"/>
-                <ComboBoxItem Content="자동 (OpenSSH 기본)"/>
-                <ComboBoxItem Content="비밀번호"/>
-                <ComboBoxItem Content="공개 키"/>
-                <ComboBoxItem Content="키보드 대화형"/>
-                <ComboBoxItem Content="연결할 때 선택"/>
-              </ComboBox>
-              <TextBlock Grid.Row="1" Text="사용자 이름" Style="{StaticResource Caption}"/>
-              <ComboBox x:Name="UserChoice" Grid.Row="1" Grid.Column="1" SelectedIndex="0"
-                        AutomationProperties.Name="사용자 이름 처리">
-                <ComboBoxItem Content="유지"/>
-                <ComboBoxItem Content="변경"/>
-                <ComboBoxItem Content="비우기"/>
-              </ComboBox>
-              <Border x:Name="UserField" Grid.Row="1" Grid.Column="2" Style="{StaticResource Box}">
-                <TextBox x:Name="User" AutomationProperties.Name="새 사용자 이름"/>
-              </Border>
-              <TextBlock Grid.Row="2" Text="저장 비밀번호" Style="{StaticResource Caption}"/>
-              <ComboBox x:Name="PasswordChoice" Grid.Row="2" Grid.Column="1" SelectedIndex="0"
-                        AutomationProperties.Name="비밀번호 처리">
-                <ComboBoxItem Content="유지"/>
-                <ComboBoxItem Content="새로 저장"/>
-                <ComboBoxItem Content="삭제"/>
-              </ComboBox>
-              <Border x:Name="SecretField" Grid.Row="2" Grid.Column="2" Style="{StaticResource Box}">
-                <PasswordBox x:Name="Secret" AutomationProperties.Name="새 비밀번호"
-                             Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"/>
-              </Border>
-              <TextBlock Grid.Row="3" Text="PEM 개인 키" Style="{StaticResource Caption}"/>
-              <ComboBox x:Name="KeyChoice" Grid.Row="3" Grid.Column="1" SelectedIndex="0"
-                        AutomationProperties.Name="개인 키 처리">
-                <ComboBoxItem Content="유지"/>
-                <ComboBoxItem Content="파일 지정"/>
-                <ComboBoxItem Content="연결 해제"/>
-              </ComboBox>
-              <DockPanel x:Name="KeyField" Grid.Row="3" Grid.Column="2">
-                <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="찾아보기" Margin="7,5,0,5"
-                        BorderBrush="{DynamicResource Line}" Click="Browse"/>
-                <Border Style="{StaticResource Box}">
-                  <TextBox x:Name="Identity" AutomationProperties.Name="PEM 파일 경로"
-                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <TabControl x:Name="SettingsTabs" Style="{StaticResource SettingsTabsStyle}"
+                    SelectedIndex="0" Margin="0,14,0,0">
+          <TabItem x:Name="SshTab" Header="SSH 설정">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="101"/>
+                  <ColumnDefinition Width="145"/>
+                  <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="44"/>
+                  <RowDefinition Height="44"/>
+                  <RowDefinition Height="44"/>
+                  <RowDefinition Height="44"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="인증 방식" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="AuthChoice" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="인증 방식">
+                  <ComboBoxItem Content="기존 설정 유지"/>
+                  <ComboBoxItem Content="자동 (OpenSSH 기본)"/>
+                  <ComboBoxItem Content="비밀번호"/>
+                  <ComboBoxItem Content="공개 키"/>
+                  <ComboBoxItem Content="키보드 대화형"/>
+                  <ComboBoxItem Content="연결할 때 선택"/>
+                </ComboBox>
+                <TextBlock Grid.Row="1" Text="사용자 이름" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="UserChoice" Grid.Row="1" Grid.Column="1" SelectedIndex="0"
+                          AutomationProperties.Name="사용자 이름 처리">
+                  <ComboBoxItem Content="유지"/>
+                  <ComboBoxItem Content="변경"/>
+                  <ComboBoxItem Content="비우기"/>
+                </ComboBox>
+                <Border x:Name="UserField" Grid.Row="1" Grid.Column="2" Style="{StaticResource Box}">
+                  <TextBox x:Name="User" AutomationProperties.Name="새 사용자 이름"/>
                 </Border>
-              </DockPanel>
-            </Grid>
-            <TextBlock x:Name="Hint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
-                       LineHeight="19" FontSize="12" Margin="0,8,0,0"/>
-          </StackPanel>
-          <StackPanel Visibility="{Binding IsChecked, ElementName=SftpTab, Converter={StaticResource ToVisibility}}">
-            <CheckBox x:Name="ApplySftp" Content="선택한 모든 세션의 SFTP 설정 변경" FontWeight="SemiBold"/>
-            <TextBlock x:Name="SftpHint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
-                       Margin="0,5,0,12" LineHeight="19" FontSize="12"/>
-            <local:SftpEditor x:Name="Sftp"
-                              Visibility="{Binding IsChecked, ElementName=ApplySftp, Converter={StaticResource ToVisibility}}"/>
-          </StackPanel>
-        </StackPanel>
+                <TextBlock Grid.Row="2" Text="저장 비밀번호" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="PasswordChoice" Grid.Row="2" Grid.Column="1" SelectedIndex="0"
+                          AutomationProperties.Name="비밀번호 처리">
+                  <ComboBoxItem Content="유지"/>
+                  <ComboBoxItem Content="새로 저장"/>
+                  <ComboBoxItem Content="삭제"/>
+                </ComboBox>
+                <Border x:Name="SecretField" Grid.Row="2" Grid.Column="2" Style="{StaticResource Box}">
+                  <PasswordBox x:Name="Secret" AutomationProperties.Name="새 비밀번호"
+                               Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"/>
+                </Border>
+                <TextBlock Grid.Row="3" Text="PEM 개인 키" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="KeyChoice" Grid.Row="3" Grid.Column="1" SelectedIndex="0"
+                          AutomationProperties.Name="개인 키 처리">
+                  <ComboBoxItem Content="유지"/>
+                  <ComboBoxItem Content="파일 지정"/>
+                  <ComboBoxItem Content="연결 해제"/>
+                </ComboBox>
+                <DockPanel x:Name="KeyField" Grid.Row="3" Grid.Column="2">
+                  <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="찾아보기" Margin="7,5,0,5"
+                          BorderBrush="{DynamicResource Line}" Click="Browse"/>
+                  <Border Style="{StaticResource Box}">
+                    <TextBox x:Name="Identity" AutomationProperties.Name="PEM 파일 경로"
+                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                  </Border>
+                </DockPanel>
+              </Grid>
+              <TextBlock x:Name="Hint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
+                         LineHeight="19" FontSize="12" Margin="0,8,0,0"/>
+            </StackPanel>
+          </TabItem>
+          <TabItem x:Name="SftpTab" Header="SFTP 설정">
+            <StackPanel>
+              <CheckBox x:Name="ApplySftp" Content="선택한 모든 세션의 SFTP 설정 변경" FontWeight="SemiBold"/>
+              <TextBlock x:Name="SftpHint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
+                         Margin="0,5,0,12" LineHeight="19" FontSize="12"/>
+              <local:SftpEditor x:Name="Sftp"
+                                Visibility="{Binding IsChecked, ElementName=ApplySftp, Converter={StaticResource ToVisibility}}"/>
+            </StackPanel>
+          </TabItem>
+        </TabControl>
         <StackPanel x:Name="Confirmation" Margin="0,16,0,0" Visibility="Collapsed">
           <TextBlock Text="변경 요약" Style="{StaticResource Caption}"/>
           <TextBlock x:Name="Summary" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="22"/>

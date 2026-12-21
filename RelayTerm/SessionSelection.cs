@@ -64,6 +64,11 @@ public partial class MainWindow
         ExportPicked.IsEnabled = current != null;
         EditItem.IsEnabled = DeleteItem.IsEnabled = current != null && picked.Count <= 1;
         var folder = current?.Tag as string;
+        ChooseAuthMenu.IsEnabled = current?.Tag is Profile && picked.Count == 1;
+        string editLabel = folder == null ? "세션 설정" : "폴더 편집 및 이동";
+        EditSelectionMenu.Header = editLabel + "…";
+        EditItem.ToolTip = editLabel + " (F2)";
+        System.Windows.Automation.AutomationProperties.SetName(EditItem, editLabel);
         int count = folder == null ? picked.Count : store.Profiles.Count(p => SessionStore.Under(p.Folder, folder));
         BatchButton.IsEnabled = count > 0;
         BatchCount.Text = folder != null ? $"하위 포함 {count}개" :

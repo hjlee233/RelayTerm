@@ -60,10 +60,11 @@
       <MenuItem Header="새 세션…" Click="NewSession"/>
       <MenuItem Header="새 폴더…" Click="NewFolder"/>
       <MenuItem Header="인증 및 SFTP 일괄 설정…" Click="EditBatch" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
-      <MenuItem Header="선택 항목 편집…" Click="EditSelected" InputGestureText="F2" IsEnabled="{Binding IsEnabled, ElementName=EditItem}"/>
+      <MenuItem x:Name="EditSelectionMenu" Header="세션 설정…" Click="EditSelected" InputGestureText="F2" IsEnabled="{Binding IsEnabled, ElementName=EditItem}"/>
       <MenuItem Header="선택 항목 삭제…" Click="DeleteSelected" InputGestureText="Delete" IsEnabled="{Binding IsEnabled, ElementName=DeleteItem}"/>
       <Separator/>
       <MenuItem Header="선택한 세션을 각각 새 탭에서 연결" Click="OpenSelected" InputGestureText="Enter" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
+      <MenuItem x:Name="ChooseAuthMenu" Header="다른 인증으로 연결…" Click="ChooseAuthentication" IsEnabled="False"/>
       <MenuItem Header="현재 탭 복제" Click="Duplicate"/>
       <MenuItem Header="종료된 탭 다시 연결" Click="Reconnect"/>
       <Separator/>
@@ -133,7 +134,7 @@
     </DockPanel>
     <DockPanel Grid.Row="1" Margin="5,2,5,3">
      <Button DockPanel.Dock="Right" x:Name="DeleteItem" Content="&#xE74D;" Style="{StaticResource Small}" Click="DeleteSelected" ToolTip="삭제 (Delete)" AutomationProperties.Name="삭제"/>
-     <Button DockPanel.Dock="Right" x:Name="EditItem" Content="&#xE70F;" Style="{StaticResource Small}" Click="EditSelected" ToolTip="편집 및 이동 (F2)" AutomationProperties.Name="편집"/>
+     <Button DockPanel.Dock="Right" x:Name="EditItem" Content="&#xE70F;" Style="{StaticResource Small}" Click="EditSelected" ToolTip="세션 설정 (F2)" AutomationProperties.Name="세션 설정"/>
      <Button DockPanel.Dock="Right" x:Name="ImportItem" Content="가져오기" Padding="5,3" Click="ImportFolder" ToolTip="외부 INI 설정 폴더 선택" AutomationProperties.Name="외부 설정 가져오기"/>
      <Button x:Name="AddSession" Padding="5,3" Click="NewSession" Foreground="{DynamicResource Link}" Content="+ 새 세션"/>
      <Button x:Name="AddFolder" Padding="6,3" Click="NewFolder" Content="새 폴더"/>

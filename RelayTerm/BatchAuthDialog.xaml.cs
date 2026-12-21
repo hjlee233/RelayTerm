@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 
 namespace RelayTerm;
@@ -36,7 +37,7 @@ internal partial class BatchAuthDialog : Window
         bool shared = this.targets.All(p => p.Sftp == first);
         Sftp.LoadSettings(shared ? first : new SftpSettings());
         SftpHint.Text = shared
-            ? "선택하면 아래의 모든 SFTP 설정을 적용합니다. SSH 인증은 SSH 탭에서 따로 변경할 수 있습니다."
+            ? "선택하면 아래의 모든 SFTP 설정을 적용합니다. SSH 인증은 SSH 설정 탭에서 따로 변경할 수 있습니다."
             : "세션별 SFTP 설정이 다릅니다. 선택하면 각 세션의 SFTP 설정 전체가 아래 값으로 바뀝니다.";
         ApplySftp.Checked += (_, _) => UpdateFields();
         ApplySftp.Unchecked += (_, _) => UpdateFields();
@@ -101,7 +102,7 @@ internal partial class BatchAuthDialog : Window
             Mode = ModeName(p.Auth)
         }).ToArray();
         TargetList.ScrollIntoView(TargetList.Items[0]);
-        Editor.Visibility = Review.Visibility = VisibleIf(!confirm);
+        SettingsTabs.Visibility = Review.Visibility = VisibleIf(!confirm);
         Confirmation.Visibility = Back.Visibility = Save.Visibility = VisibleIf(confirm);
         if (!confirm) WarningPanel.Visibility = Visibility.Collapsed;
         Error.Visibility = Visibility.Collapsed;
@@ -112,8 +113,8 @@ internal partial class BatchAuthDialog : Window
     {
         reviewed = null;
         ShowStep(targets);
-        if (SftpTab.IsChecked == true) ApplySftp.Focus();
-        else AuthChoice.Focus();
+        if (SettingsTabs.SelectedContent is UIElement page)
+            page.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
     private void Browse(object sender, RoutedEventArgs e)
@@ -135,12 +136,9 @@ internal partial class BatchAuthDialog : Window
 
     private void Reject(Control control, string message)
     {
-        if (SshFields.IsAncestorOf(control)) SshTab.IsChecked = true;
-        if (control == ApplySftp || Sftp.IsAncestorOf(control)) SftpTab.IsChecked = true;
         Error.Text = message;
         Error.Visibility = Visibility.Visible;
-        control.Focus();
-        control.BringIntoView();
+        SettingsNavigation.FocusField(SettingsTabs, control);
     }
 
     private void ReviewChanges(object sender, RoutedEventArgs e)

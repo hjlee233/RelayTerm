@@ -28,34 +28,42 @@
             <StackPanel>
                 <TextBlock x:Name="Error" Foreground="{DynamicResource Danger}" TextWrapping="Wrap"
                            Visibility="Collapsed" Margin="0,0,0,11" AutomationProperties.LiveSetting="Assertive"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="취소" IsCancel="True" MinWidth="72" Margin="0,0,8,0"/>
-                    <Button x:Name="Save" Click="Accept" Content="저장" IsDefault="True"
-                            MinWidth="80" Style="{StaticResource Accent}"/>
-                </StackPanel>
+                <DockPanel>
+                    <Button x:Name="SaveAndConnect" DockPanel.Dock="Left" Content="저장 후 연결" Click="Accept"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="Save" Click="Accept" Content="저장" IsDefault="True"
+                                MinWidth="80" Style="{StaticResource Accent}" Margin="0,0,8,0"/>
+                        <Button Content="취소" IsCancel="True" MinWidth="72"/>
+                    </StackPanel>
+                </DockPanel>
             </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="22,6,22,21">
-                <TextBlock x:Name="NameLabel" Text="세션 이름" Style="{StaticResource Caption}"/>
-                <Border Style="{StaticResource Box}">
-                    <TextBox x:Name="ItemName" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
-                </Border>
-                <TextBlock Text="상위 폴더" Style="{StaticResource Caption}"/>
-                <ComboBox x:Name="ParentFolder" Height="34" Padding="9,4"
-                          DisplayMemberPath="Label" SelectedValuePath="Path"
-                          ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}"
-                          AutomationProperties.Name="상위 폴더"/>
-                <StackPanel x:Name="Connection">
-                    <Border Background="{DynamicResource Panel}" Padding="3" Margin="0,16,0,0"
-                            CornerRadius="{DynamicResource Round}">
-                        <UniformGrid Rows="1">
-                            <RadioButton x:Name="SshTab" Content="SSH 연결" IsChecked="True"/>
-                            <RadioButton x:Name="SftpTab" Content="SFTP 업로드"/>
-                        </UniformGrid>
-                    </Border>
-                    <StackPanel x:Name="SshFields"
-                                Visibility="{Binding IsChecked, ElementName=SshTab, Converter={StaticResource ToVisibility}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="NameLabel" Text="세션 이름" Style="{StaticResource Caption}"/>
+                        <Border Style="{StaticResource Box}">
+                            <TextBox x:Name="ItemName" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="상위 폴더" Style="{StaticResource Caption}"/>
+                        <ComboBox x:Name="ParentFolder" Height="34" Padding="9,4"
+                                  DisplayMemberPath="Label" SelectedValuePath="Path"
+                                  ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}"
+                                  AutomationProperties.Name="상위 폴더"/>
+                    </StackPanel>
+                </Grid>
+                <!-- Add future session settings as tabs here, sharing the common identity and save actions. -->
+                <TabControl x:Name="SettingsTabs" Style="{StaticResource SettingsTabsStyle}" Margin="0,16,0,0">
+                  <TabItem x:Name="SshTab" Header="SSH 설정">
+                    <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition/>
@@ -63,14 +71,14 @@
                                 <ColumnDefinition Width="91"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="호스트 이름 또는 IP 주소" Style="{StaticResource Caption}"/>
+                                <TextBlock Text="호스트 이름 또는 IP 주소" Margin="0,0,0,6" Style="{StaticResource Caption}"/>
                                 <Border Style="{StaticResource Box}">
                                     <TextBox x:Name="Host" InputMethod.IsInputMethodEnabled="False"
                                              AutomationProperties.Name="호스트 이름 또는 IP 주소"/>
                                 </Border>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="포트" Style="{StaticResource Caption}"/>
+                                <TextBlock Text="포트" Margin="0,0,0,6" Style="{StaticResource Caption}"/>
                                 <Border Style="{StaticResource Box}">
                                     <TextBox x:Name="Port" Text="22" InputMethod.IsInputMethodEnabled="False"
                                              AutomationProperties.Name="포트"/>
@@ -102,7 +110,7 @@
                             </StackPanel>
                         </Grid>
                         <StackPanel x:Name="KeyFields">
-                            <TextBlock Text="PEM 개인 키 (선택)" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="KeyLabel" Text="PEM 개인 키 (선택)" Style="{StaticResource Caption}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition/>
@@ -120,8 +128,13 @@
                             </Grid>
                         </StackPanel>
                         <StackPanel x:Name="PasswordFields" Visibility="Collapsed">
-                            <CheckBox x:Name="SavePassword" Content="이 PC에 비밀번호 저장" Margin="0,16,0,10"
-                                      VerticalContentAlignment="Center" Foreground="{DynamicResource Ink}"/>
+                            <DockPanel Margin="0,10,0,7">
+                                <Button x:Name="ForgetPassword" DockPanel.Dock="Right" Click="Forget"
+                                        Content="저장된 비밀번호 삭제" Visibility="Collapsed"/>
+                                <CheckBox x:Name="SavePassword" Content="이 PC에 비밀번호 저장"
+                                          VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                          Foreground="{DynamicResource Ink}"/>
+                            </DockPanel>
                             <Border Style="{StaticResource Box}" Visibility="{Binding IsChecked, ElementName=SavePassword,
                                     Converter={StaticResource ToVisibility}}">
                                 <Grid>
@@ -136,9 +149,11 @@
                         <TextBlock x:Name="AuthHint" Foreground="{DynamicResource Mute}" FontSize="12"
                                    Margin="0,7,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <local:SftpEditor x:Name="Sftp" Margin="0,14,0,0"
-                                      Visibility="{Binding IsChecked, ElementName=SftpTab, Converter={StaticResource ToVisibility}}"/>
-                </StackPanel>
+                  </TabItem>
+                  <TabItem x:Name="SftpTab" Header="SFTP 설정">
+                    <local:SftpEditor x:Name="Sftp"/>
+                  </TabItem>
+                </TabControl>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

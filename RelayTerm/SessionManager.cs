@@ -124,9 +124,15 @@ public partial class MainWindow
         ImportStatus.ToolTip = store.FilePath;
     }
 
-    private static MenuItem ActionItem(string text, Action action)
+    private static MenuItem ActionItem(string text, Action action, string shortcut = "", string? icon = null)
     {
-        var item = new MenuItem { Header = text };
+        var item = new MenuItem { Header = text, InputGestureText = shortcut };
+        if (icon != null)
+        {
+            var glyph = new TextBlock { Text = icon, FontSize = 14, IsHitTestVisible = false };
+            glyph.SetResourceReference(FontFamilyProperty, "Icons");
+            item.Icon = glyph;
+        }
         item.Click += (_, _) => action();
         return item;
     }
@@ -164,63 +170,40 @@ public partial class MainWindow
     private ContextMenu SessionMenu(Profile p)
     {
         var menu = new ContextMenu();
-        menu.Items.Add(ActionItem("새 탭에서 연결", () => Open(p)));
-        menu.Items.Add(ActionItem("인증 방식 선택 후 연결…", () => Open(p, true)));
-        menu.Items.Add(ActionItem("세션 편집 및 이동…", () => EditProfile(p, p.Folder)));
-        if (p.CredentialId != null)
-            menu.Items.Add(ActionItem("저장한 비밀번호 삭제…", () =>
-            {
-                if (!Confirm($"{p.Name} 세션에서 저장한 비밀번호를 삭제할까요?")) return;
-                var updated = p with { CredentialId = null };
-                if (RunChange(() => store.SaveSession(p, updated))) RefreshAfterChange("저장한 비밀번호를 삭제했습니다.", updated);
-            }));
-        menu.Items.Add(ActionItem("호스트 복사", () => Clipboard.SetText(p.Host)));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(ActionItem(p.Identity == null ? "PEM 키 지정…" : "PEM 키 변경…", () => ChooseKey(p, false)));
-        menu.Items.Add(ActionItem("PEM 키 지정 후 연결…", () => ChooseKey(p, true)));
-        if (p.Identity != null) menu.Items.Add(ActionItem("PEM 키 지정 해제", () => SetKey(p, null, false)));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(ActionItem("세션 삭제…", () => Remove(p)));
-        var singleActions = menu.Items.Cast<Control>().ToList();
-        var batch = BatchMenuItem("인증 및 SFTP 일괄 설정…", true);
-        menu.Items.Insert(3, batch);
-        var export = new MenuItem { Header = "선택 항목 내보내기…" };
-        export.Click += ExportSelection;
-        menu.Items.Insert(4, export);
-        var connect = ConnectMenuItem("각각 새 탭에서 연결", true);
-        menu.Items.Insert(0, connect);
-        menu.Opened += (_, _) =>
+        Control[] single =
+        [
+            ActionItem("새 탭에서 연결", () => Open(p), "Enter", "\uE8A7"),
+            ActionItem("세션 설정…", () => EditProfile(p, p.Folder), "F2", "\uE713"),
+            new Separator(),
+            ActionItem("호스트 복사", () => Clipboard.SetText(p.Host), icon: "\uE8C8"),
+            ActionItem("세션 내보내기…", () => ExportScope([p], [], "세션 내보내기"), icon: "\uEDE1"),
+            new Separator(),
+            ActionItem("삭제…", () => Remove(p), "Delete", "\uE74D")
+        ];
+        var connect = ActionItem("각각 새 탭에서 연결", () => OpenSelected(menu, new RoutedEventArgs()), "Enter", "\uE8A7");
+        Control[] multiple =
+        [
+            connect,
+            ActionItem("일괄 설정…", () => EditBatch(menu, new RoutedEventArgs()), "F2", "\uE713"),
+            ActionItem("선택 항목 내보내기…", () => ExportSelection(menu, new RoutedEventArgs()), icon: "\uEDE1")
+        ];
+        foreach (var item in single.Concat(multiple)) menu.Items.Add(item);
+        // The same row can be right-clicked on its own or as part of a selection.
+        void UpdateActions()
         {
-            foreach (var item in singleActions) item.Visibility = Shown(picked.Count <= 1);
-            connect.Visibility = Shown(picked.Count > 1);
-            connect.Header = $"선택한 세션 {picked.Count}개를 각각 새 탭에서 연결";
-            batch.Header = $"인증 및 SFTP 일괄 설정…  ({picked.Count}개)";
-        };
+            bool group = picked.Count > 1;
+            foreach (var item in single) item.Visibility = Shown(!group);
+            foreach (var item in multiple) item.Visibility = Shown(group);
+            if (group) connect.Header = $"{picked.Count}개 세션을 각각 새 탭에서 연결";
+        }
+        UpdateActions();
+        menu.Opened += (_, _) => UpdateActions();
         return menu;
     }
 
-    private void ChooseKey(Profile profile, bool connect)
+    private void ChooseAuthentication(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog
-        {
-            Title = $"{profile.Name}에 사용할 개인 키 선택",
-            Filter = "PEM 개인 키 (*.pem)|*.pem|모든 파일 (*.*)|*.*",
-            AddToRecent = false, CheckFileExists = true
-        };
-        var keys = Path.Combine(AppContext.BaseDirectory, "Keys");
-        if (store.Portable && Directory.Exists(keys)) picker.InitialDirectory = keys;
-        if (picker.ShowDialog(this) == true) SetKey(profile, picker.FileName, connect);
-    }
-
-    private void SetKey(Profile profile, string? file, bool connect)
-    {
-        if (file != null && profile.CredentialId != null &&
-            !Confirm("공개 키 인증으로 전환하면 저장한 비밀번호가 삭제됩니다. 계속할까요?")) return;
-        var updated = file == null ? profile with { Identity = null } :
-            profile with { Identity = file, Auth = AuthMode.PublicKey, CredentialId = null };
-        if (!RunChange(() => store.SaveSession(profile, updated))) return;
-        RefreshAfterChange(file == null ? "키 지정을 해제했습니다." : "개인 키 경로를 저장했습니다.", updated);
-        if (connect) Open(updated);
+        if (Selected is Profile profile) Open(profile, prompt: true);
     }
 
     private void NewSession(object sender, RoutedEventArgs e) => EditProfile(null, SelectedFolder);
@@ -234,7 +217,7 @@ public partial class MainWindow
 
     private void EditProfile(Profile? old, string parent)
     {
-        var updated = SessionDialog.EditSession(this, store.Folders, parent, old, out var password);
+        var updated = SessionDialog.EditSession(this, store.Folders, parent, old, out var password, out bool connect);
         if (updated == null) return;
         try
         {
@@ -246,6 +229,7 @@ public partial class MainWindow
             RefreshAfterChange($"{updated.Name} 세션을 저장했습니다.", updated);
         }
         finally { if (password != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(password); }
+        if (connect) Open(updated);
     }
 
     private void EditDirectory(string? old, string parent)
