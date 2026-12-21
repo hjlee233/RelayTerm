@@ -1,0 +1,57 @@
+<Window x:Class="RelayTerm.LoginDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize"
+        Title="SSH 인증" Width="462" SizeToContent="Height" Background="{DynamicResource Surface}"
+        Foreground="{DynamicResource Ink}" FontFamily="{DynamicResource UiFont}" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ <Window.Resources>
+   <ResourceDictionary>
+     <ResourceDictionary.MergedDictionaries>
+       <ResourceDictionary Source="DialogStyles.xaml"/>
+     </ResourceDictionary.MergedDictionaries>
+    <Style x:Key="Box" TargetType="Border" BasedOn="{StaticResource Field}">
+     <Setter Property="Height" Value="35"/><Setter Property="Padding" Value="7,0"/>
+    </Style>
+   </ResourceDictionary>
+ </Window.Resources>
+ <DockPanel Background="{DynamicResource Surface}">
+  <Border DockPanel.Dock="Bottom" Background="{DynamicResource Panel}" Padding="22,13" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button x:Name="SkipRest" Content="나머지 모두 건너뛰기" Visibility="Collapsed" Margin="0,0,8,0"
+            ToolTip="현재 세션부터 건너뛰고 앞에서 준비한 세션만 연결합니다."/>
+    <Button x:Name="CancelLogin" Content="취소" IsCancel="True" MinWidth="75" Margin="0,0,8,0"/>
+    <Button x:Name="Connect" Content="연결" IsDefault="True" Style="{StaticResource Accent}" MinWidth="80" Click="Accept"/>
+   </StackPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+   <StackPanel Margin="22,19,22,18">
+    <TextBlock x:Name="TitleText" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Address" Margin="0,4,0,16" Foreground="{DynamicResource Teal}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Warning" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" Margin="0,0,0,10"/>
+    <TextBlock Text="인증 방식" FontWeight="SemiBold" Margin="0,0,0,6"/>
+    <ComboBox x:Name="Choice" Height="35" Padding="8,4" VerticalContentAlignment="Center" AutomationProperties.Name="인증 방식">
+     <ComboBoxItem Content="자동 (OpenSSH 기본)"/>
+     <ComboBoxItem Content="비밀번호"/>
+     <ComboBoxItem Content="공개 키 (PEM / SSH 에이전트)"/>
+     <ComboBoxItem Content="키보드 대화형"/>
+    </ComboBox>
+    <TextBlock Text="사용자 이름" FontWeight="SemiBold" Margin="0,13,0,6"/>
+    <Border Style="{StaticResource Box}"><TextBox x:Name="User" AutomationProperties.Name="사용자 이름"/></Border>
+    <StackPanel x:Name="PasswordFields">
+     <TextBlock Text="비밀번호" FontWeight="SemiBold" Margin="0,13,0,6"/>
+     <Border Style="{StaticResource Box}">
+      <PasswordBox x:Name="Secret" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent" AutomationProperties.Name="비밀번호"/>
+     </Border>
+     <CheckBox x:Name="SavePassword" Content="이 PC에 비밀번호 저장" Margin="0,14,0,0" VerticalContentAlignment="Center"/>
+    </StackPanel>
+    <DockPanel x:Name="KeyFields" Margin="0,12,0,0">
+     <Button DockPanel.Dock="Right" Content="키 선택…" Click="SelectKey" BorderBrush="{DynamicResource Line}"/>
+     <TextBlock x:Name="KeyName" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Mute}"/>
+    </DockPanel>
+    <CheckBox x:Name="Remember" Content="다음부터 이 인증 방식과 사용자 이름 사용" Margin="0,12,0,0" VerticalContentAlignment="Center"/>
+    <TextBlock x:Name="Hint" Foreground="{DynamicResource Mute}" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>

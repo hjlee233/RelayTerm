@@ -1,0 +1,155 @@
+<Window x:Class="RelayTerm.BatchAuthDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="인증 정보 일괄 설정" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="684" Height="616" MinWidth="510" MinHeight="390" UseLayoutRounding="True"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Display"
+        Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="DialogStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Box" TargetType="Border" BasedOn="{StaticResource Field}">
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="7,0"/>
+        <Setter Property="Margin" Value="10,0,0,0"/>
+      </Style>
+      <Style x:Key="Caption" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <DockPanel Background="{DynamicResource Surface}">
+    <Border DockPanel.Dock="Bottom" Padding="22,13" Background="{DynamicResource Panel}"
+            BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+      <StackPanel>
+        <Border x:Name="WarningPanel" Margin="0,0,0,10" CornerRadius="5" Background="{DynamicResource Notice}"
+                Padding="12,9" Visibility="Collapsed">
+          <TextBlock x:Name="Warning" TextWrapping="Wrap" LineHeight="20" Foreground="{DynamicResource NoticeInk}"/>
+        </Border>
+        <TextBlock x:Name="Error" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource Danger}"
+                   Margin="0,0,0,10" AutomationProperties.LiveSetting="Assertive"/>
+        <DockPanel>
+          <Button x:Name="Back" DockPanel.Dock="Left" Content="이전" Click="GoBack" MinWidth="72"
+                  Visibility="Collapsed" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="취소" MinWidth="70" IsCancel="True" Margin="0,0,8,0"/>
+            <Button x:Name="Review" Content="변경 내용 확인" Click="ReviewChanges"
+                    Style="{StaticResource Accent}" MinWidth="105"/>
+            <Button x:Name="Save" Content="일괄 저장" Click="Apply" Visibility="Collapsed"
+                    Style="{StaticResource Accent}" MinWidth="105"/>
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="23,19,23,15">
+        <DockPanel>
+          <TextBlock x:Name="Step" DockPanel.Dock="Right" Foreground="{DynamicResource Teal}"
+                     FontWeight="SemiBold" FontSize="13"/>
+          <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold"/>
+        </DockPanel>
+        <TextBlock x:Name="Description" TextWrapping="Wrap" Foreground="{DynamicResource Mute}" Margin="0,5,0,15"/>
+        <TextBlock x:Name="CountLabel" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
+        <Border Style="{StaticResource Field}" Padding="3">
+          <ListBox x:Name="TargetList" Height="127" BorderThickness="0"
+                   Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource Ink}"
+                   AutomationProperties.Name="적용 대상 세션" HorizontalContentAlignment="Stretch"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="5,3">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="AddressText" Text="{Binding Address}" ToolTip="{Binding Address}" FontSize="12"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Mute}"/>
+                  </StackPanel>
+                  <TextBlock x:Name="ModeText" Grid.Column="1" Text="{Binding Mode}" Foreground="{DynamicResource Teal}"/>
+                </Grid>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="AddressText" Property="Foreground" Value="{DynamicResource SelectedInk}"/>
+                    <Setter TargetName="ModeText" Property="Foreground" Value="{DynamicResource SelectedInk}"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <StackPanel x:Name="Editor" Margin="0,14,0,0">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="101"/>
+              <ColumnDefinition Width="145"/>
+              <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="44"/>
+              <RowDefinition Height="44"/>
+              <RowDefinition Height="44"/>
+              <RowDefinition Height="44"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="인증 방식" Style="{StaticResource Caption}"/>
+            <ComboBox x:Name="AuthChoice" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                      AutomationProperties.Name="인증 방식">
+              <ComboBoxItem Content="기존 설정 유지"/>
+              <ComboBoxItem Content="자동 (OpenSSH 기본)"/>
+              <ComboBoxItem Content="비밀번호"/>
+              <ComboBoxItem Content="공개 키"/>
+              <ComboBoxItem Content="키보드 대화형"/>
+              <ComboBoxItem Content="연결할 때 선택"/>
+            </ComboBox>
+            <TextBlock Grid.Row="1" Text="사용자 이름" Style="{StaticResource Caption}"/>
+            <ComboBox x:Name="UserChoice" Grid.Row="1" Grid.Column="1" SelectedIndex="0"
+                      AutomationProperties.Name="사용자 이름 처리">
+              <ComboBoxItem Content="유지"/>
+              <ComboBoxItem Content="변경"/>
+              <ComboBoxItem Content="비우기"/>
+            </ComboBox>
+            <Border x:Name="UserField" Grid.Row="1" Grid.Column="2" Style="{StaticResource Box}">
+              <TextBox x:Name="User" AutomationProperties.Name="새 사용자 이름"/>
+            </Border>
+            <TextBlock Grid.Row="2" Text="저장 비밀번호" Style="{StaticResource Caption}"/>
+            <ComboBox x:Name="PasswordChoice" Grid.Row="2" Grid.Column="1" SelectedIndex="0"
+                      AutomationProperties.Name="비밀번호 처리">
+              <ComboBoxItem Content="유지"/>
+              <ComboBoxItem Content="새로 저장"/>
+              <ComboBoxItem Content="삭제"/>
+            </ComboBox>
+            <Border x:Name="SecretField" Grid.Row="2" Grid.Column="2" Style="{StaticResource Box}">
+              <PasswordBox x:Name="Secret" AutomationProperties.Name="새 비밀번호"
+                           Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Row="3" Text="PEM 개인 키" Style="{StaticResource Caption}"/>
+            <ComboBox x:Name="KeyChoice" Grid.Row="3" Grid.Column="1" SelectedIndex="0"
+                      AutomationProperties.Name="개인 키 처리">
+              <ComboBoxItem Content="유지"/>
+              <ComboBoxItem Content="파일 지정"/>
+              <ComboBoxItem Content="연결 해제"/>
+            </ComboBox>
+            <DockPanel x:Name="KeyField" Grid.Row="3" Grid.Column="2">
+              <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="찾아보기" Margin="7,5,0,5"
+                      BorderBrush="{DynamicResource Line}" Click="Browse"/>
+              <Border Style="{StaticResource Box}">
+                <TextBox x:Name="Identity" AutomationProperties.Name="PEM 파일 경로"
+                         ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+              </Border>
+            </DockPanel>
+          </Grid>
+          <TextBlock x:Name="Hint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
+                     LineHeight="19" FontSize="12" Margin="0,8,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="Confirmation" Margin="0,16,0,0" Visibility="Collapsed">
+          <TextBlock Text="변경 요약" Style="{StaticResource Caption}"/>
+          <TextBlock x:Name="Summary" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="22"/>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

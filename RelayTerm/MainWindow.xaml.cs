@@ -1,0 +1,193 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.IO;
+
+namespace RelayTerm;
+
+public partial class MainWindow : Window
+{
+    private readonly SessionStore store = SessionStore.Default();
+    private List<Profile> matches = [];
+    private double sideWidth = 292, commandHeight = 143;
+    private readonly List<TreeViewItem> folders = [];
+
+    public MainWindow()
+    {
+        ThemeManager.Apply(ThemeManager.Load(store.FilePath));
+        InitializeComponent();
+        MarkTheme();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Loaded += (_, _) =>
+        {
+            ComponentDispatcher.ThreadFilterMessage += TerminalKey;
+            Reload();
+        };
+        Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= TerminalKey;
+        Deactivated += (_, _) => CancelTabDrag();
+        SizeChanged += (_, _) =>
+        {
+            SideColumn.MaxWidth = Math.Max(242, ActualWidth - 475);
+            CommandRow.MaxHeight = Math.Max(110, ActualHeight - 370);
+        };
+    }
+
+    private static Visibility Shown(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    private TreeViewItem TreeNode(string name, bool folder)
+    {
+        var icon = new TextBlock { FontSize = 15, Margin = new Thickness(0, 0, 8, 0) };
+        icon.SetResourceReference(TextBlock.TextProperty, folder ? "FolderGlyph" : "LeafGlyph");
+        icon.SetResourceReference(FontFamilyProperty, "NodeFont");
+        if (folder) icon.Style = (Style)FindResource("FolderIcon");
+        var label = new TextBlock { Text = name, FontWeight = folder ? FontWeights.SemiBold : FontWeights.Normal };
+        return new TreeViewItem { Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, label } } };
+    }
+
+    private void FilterChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = Shown(Search.Text.Length == 0);
+        ClearSearch.Visibility = Shown(Search.Text.Length != 0);
+        FillTree();
+    }
+    private void ResetSearch(object sender, RoutedEventArgs e) { Search.Clear(); Search.Focus(); }
+    private void SearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) ResetSearch(sender, e);
+        if (e.Key == Key.Enter && matches.Count == 1) { e.Handled = true; Open(matches[0]); }
+    }
+    private void TreeKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            SelectAllSessions();
+            return;
+        }
+        if (picked.Count > 1 && e.Key is Key.F2 or Key.Delete)
+        {
+            e.Handled = true;
+            if (e.Key == Key.F2) EditBatch(sender, e);
+            return;
+        }
+        if (e.Key == Key.F2) { e.Handled = true; EditSelected(sender, e); return; }
+        if (e.Key == Key.Delete) { e.Handled = true; DeleteSelected(sender, e); return; }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OpenSelected(sender, e);
+    }
+    private void OpenSelected(object sender, RoutedEventArgs e)
+    {
+        var targets = SelectedProfiles();
+        if (targets.Count == 0) { Status.Text = "연결할 세션이 없습니다."; return; }
+        if (Selected is string folder)
+        {
+            int hidden = targets.Count - matches.Count(p => SessionStore.Under(p.Folder, folder));
+            if (hidden > 0 && !Confirm($"‘{folder}’ 폴더에 검색 결과에서 숨겨진 세션이 {hidden}개 있습니다.\n\n하위 세션 {targets.Count}개를 모두 새 탭에서 연결할까요?")) return;
+        }
+        if (targets.Count == 1) Open(targets[0]);
+        else OpenGroup(targets);
+    }
+    private void ExpandFolders(object sender, RoutedEventArgs e)
+    {
+        bool expand = folders.Any(f => !f.IsExpanded);
+        foreach (var folder in folders) folder.IsExpanded = expand;
+    }
+    private void RefreshSessions(object sender, RoutedEventArgs e) => Reload();
+
+    private void ToggleTree(object sender, RoutedEventArgs e)
+    {
+        bool hide = SidePanel.Visibility == Visibility.Visible;
+        if (hide) sideWidth = SideColumn.ActualWidth;
+        SideColumn.MinWidth = hide ? 0 : 242;
+        SideColumn.Width = new GridLength(hide ? 0 : sideWidth);
+        SideGap.Width = new GridLength(hide ? 0 : 5);
+        SidePanel.Visibility = Shown(!hide);
+        ShowTree.IsChecked = !hide;
+    }
+    private void ToggleCommands(object sender, RoutedEventArgs e)
+    {
+        bool hide = Commands.Visibility == Visibility.Visible;
+        if (hide) commandHeight = CommandRow.ActualHeight;
+        CommandRow.MinHeight = hide ? 0 : 91;
+        CommandRow.Height = new GridLength(hide ? 0 : commandHeight);
+        CommandGap.Height = new GridLength(hide ? 0 : 5);
+        Commands.Visibility = Shown(!hide);
+        ShowCommands.IsChecked = !hide;
+    }
+    private void FocusCommands(object sender, RoutedEventArgs e)
+    {
+        if (!ShowCommands.IsChecked) ToggleCommands(sender, e);
+        Input.Focus();
+    }
+    private void AddressChanged(object sender, TextChangedEventArgs e) => AddressHint.Visibility = Shown(Address.Text.Length == 0);
+    private void AddressKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { e.Handled = true; QuickOpen(sender, e); }
+    }
+    private void QuickFocus(object sender, RoutedEventArgs e) { Address.Focus(); Address.SelectAll(); }
+    private void QuickOpen(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(Address.Text)) { QuickFocus(sender, e); return; }
+        try { Open(Profile.Quick(Address.Text)); }
+        catch (ArgumentException ex) { Alert(ex.Message); QuickFocus(sender, e); }
+    }
+    private void Power(object sender, RoutedEventArgs e) => Open(new Profile("PowerShell", "", ShellKind.PowerShell));
+    private void Cmd(object sender, RoutedEventArgs e) => Open(new Profile("CMD", "", ShellKind.Cmd));
+    private void Quit(object sender, RoutedEventArgs e) => Close();
+
+    private void HandleKeys(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Shortcut(sender, e, key)) e.Handled = true;
+    }
+
+    // Native terminal windows do not route all key presses through PreviewKeyDown.
+    private void TerminalKey(ref MSG msg, ref bool handled)
+    {
+        if (handled || msg.message is not (0x0100 or 0x0104) || !IsEnabled ||
+            active?.Terminal.OwnsWindow(msg.hwnd) != true) return;
+        var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
+        if (key != Key.F6 && !(key == Key.Escape && tabDrag != null) && Keyboard.Modifiers == ModifierKeys.None) return;
+        handled = Shortcut(this, new RoutedEventArgs(), key);
+    }
+
+    private bool Shortcut(object sender, RoutedEventArgs e, Key key)
+    {
+        if (key == Key.Escape && tabDrag != null) { CancelTabDrag(); return true; }
+        const ModifierKeys shiftCtrl = ModifierKeys.Control | ModifierKeys.Shift;
+        switch (Keyboard.Modifiers, key)
+        {
+            case (ModifierKeys.Alt, Key.R): QuickFocus(sender, e); break;
+            case (shiftCtrl, Key.B): ToggleTree(sender, e); break;
+            case (shiftCtrl, Key.T): Power(sender, e); break;
+            case (shiftCtrl, Key.W): CloseActive(sender, e); break;
+            case (shiftCtrl, Key.C): CopySelection(sender, e); break;
+            case (shiftCtrl, Key.V): Paste(sender, e); break;
+            case (ModifierKeys.Control, Key.Tab): NextTab(sender, e); break;
+            case (shiftCtrl, Key.Tab): PreviousTab(sender, e); break;
+            case (ModifierKeys.None, Key.F6): FocusCommands(sender, e); break;
+            default: return false;
+        }
+        return true;
+    }
+
+    private void Alert(string message) => MessageBox.Show(this, message, "RelayTerm", MessageBoxButton.OK, MessageBoxImage.Information);
+    private bool Confirm(string message) => MessageBox.Show(this, message, "RelayTerm", MessageBoxButton.YesNo,
+        MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    private void Help(object sender, RoutedEventArgs e) =>
+        Alert("왼쪽에서 새 세션 또는 새 폴더를 누르세요. F2로 편집·이동하고 Delete로 삭제할 수 있습니다.\n\n" +
+            "보기 → 테마에서 솔루션 UI, 사이버펑크, 매트릭스 CLI를 선택하세요. 선택한 테마는 다음 실행에도 유지됩니다.\n\n" +
+            "F2 또는 우클릭으로 인증 방식을 선택하세요. 비밀번호 저장은 현재 Windows 계정에만 적용됩니다.\n\n" +
+            "폴더 전체 또는 Ctrl·Shift로 여러 세션을 선택하고 인증 일괄 설정을 누르세요. 목록에서 Ctrl+A는 검색 결과 전체를 선택합니다.\n\n" +
+            "세션 메뉴에서 ‘외부 설정 가져오기’를 선택하세요. 새로 고침은 RelayTerm 설정만 읽습니다.\n\n" +
+            "세션을 두 번 클릭하거나 빠른 연결에 user@host:port를 입력하세요.\n\n" +
+            "폴더나 여러 세션을 선택하고 Enter를 누르면 각각 새 탭에서 연결합니다. 탭을 좌우로 끌어 순서를 바꾸거나 우클릭으로 다른 탭, 왼쪽·오른쪽 또는 모든 탭을 닫을 수 있습니다.\n\n" +
+            "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
+            "현재 세션은 강조된 탭, 보이는 세션은 분할 화면에 표시된 탭, 모든 세션은 숨겨진 탭까지 포함합니다. 로컬 셸도 대상입니다.\n\n" +
+            "실행 중 표시는 셸 또는 SSH 프로세스 상태입니다. 로그인 완료 여부는 터미널에서 확인하세요. 비밀번호는 하단 입력창에 넣지 마세요.\n\n" +
+            "Alt+R  빠른 연결      F6  명령 입력      Ctrl+Tab  탭 전환");
+}

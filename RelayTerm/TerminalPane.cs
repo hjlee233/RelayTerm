@@ -1,0 +1,328 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using EasyWindowsTerminalControl;
+using Microsoft.Terminal.Wpf;
+
+namespace RelayTerm;
+
+public sealed class TerminalPane : Border, IDisposable
+{
+    private readonly string commandLine;
+    private readonly PasswordConnection? ssh;
+    internal event EventHandler? AuthenticationFailed;
+    private readonly SessionPty pty = new();
+    private TerminalControl? view;
+    private TerminalContainer? container;
+    private bool disposed;
+    private bool focusRequested;
+    private UiTheme requestedTheme;
+    private bool themePending = true;
+
+    public bool IsRunning => !disposed && (ssh?.Running ?? pty.Running);
+    internal bool OwnsWindow(IntPtr hwnd) => hwnd != IntPtr.Zero && IsVisible && container?.Handle == hwnd;
+    public string State { get; private set; } = "시작 중";
+    public event EventHandler? StateChanged;
+    public event EventHandler? Activated;
+
+    public TerminalPane(string commandLine)
+    {
+        this.commandLine = commandLine;
+        ApplyTheme(ThemeManager.Current);
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.None);
+        KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.None);
+        Loaded += (_, _) => EnsureView();
+        IsVisibleChanged += (_, _) =>
+        {
+            EnsureView();
+            if (IsVisible && themePending)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                    () => ApplyTheme(requestedTheme));
+        };
+        // TerminalContainer handles the focus event itself when its HWND is clicked.
+        AddHandler(GotFocusEvent, new RoutedEventHandler(Activate), handledEventsToo: true);
+        PreviewMouseDown += Activate;
+    }
+
+    internal TerminalPane(PasswordConnection connection) : this("") => ssh = connection;
+
+    private void Activate(object sender, RoutedEventArgs e)
+    {
+        if (!disposed && IsVisible) Activated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static TerminalContainer? FindContainer(DependencyObject element)
+    {
+        if (element is TerminalContainer host) return host;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); ++i)
+            if (FindContainer(VisualTreeHelper.GetChild(element, i)) is { } found) return found;
+        return null;
+    }
+
+    // The native DirectX surface receives mouse input outside the WPF visual tree.
+    private IntPtr NativeMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (IsVisible && !disposed && message is 0x0007 or 0x0201 or 0x0204)
+        {
+            if (message != 0x0007) FocusTerminal();
+            Activated?.Invoke(this, EventArgs.Empty);
+        }
+        return IntPtr.Zero;
+    }
+
+    private void EnsureView()
+    {
+        if (disposed || !IsLoaded || Child != null) return;
+        try
+        {
+            view = new TerminalControl { AutoResize = true, Focusable = true };
+            view.Loaded += Start;
+            Child = view;
+        }
+        catch (Exception ex) { ShowError(ex); }
+    }
+
+    private async void Start(object sender, RoutedEventArgs e)
+    {
+        var terminal = (TerminalControl)sender;
+        terminal.Loaded -= Start;
+        if (disposed) return;
+        try
+        {
+            container = FindContainer(terminal);
+            if (container != null) container.MessageHook += NativeMessage;
+            ApplyTheme(requestedTheme);
+            if (focusRequested && IsVisible) FocusTerminal();
+            int columns = terminal.Columns > 0 ? terminal.Columns : 100;
+            int rows = terminal.Rows > 0 ? terminal.Rows : 30;
+            if (ssh != null)
+            {
+                SetState("인증 중");
+                ssh.Ready += OnSshReady;
+                try
+                {
+                    await ssh.RunAsync(columns, rows);
+                    if (!disposed) SetState("종료");
+                }
+                catch (Renci.SshNet.Common.SshAuthenticationException)
+                {
+                    if (!disposed)
+                    {
+                        ShowError(new InvalidOperationException("비밀번호 인증에 실패했습니다. 계정과 인증 방식을 확인하세요."));
+                        AuthenticationFailed?.Invoke(this, EventArgs.Empty);
+                    }
+                }
+                finally { ssh.Ready -= OnSshReady; }
+                return;
+            }
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            pty.TermReady += OnReady;
+            // Start blocks until the shell exits. Give each pane its own worker.
+            await Task.Factory.StartNew(() =>
+            {
+                try { pty.Start(commandLine, columns, rows, logOutput: false, workingDirectory: home); }
+                finally { pty.Running = false; }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            if (!disposed) SetState("종료");
+        }
+        catch (Exception ex)
+        {
+            if (!disposed) ShowError(ex);
+        }
+        finally
+        {
+            pty.TermReady -= OnReady;
+        }
+    }
+
+    private void OnSshReady(object? sender, EventArgs e)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            if (disposed || view == null || ssh == null) return;
+            view.Connection = ssh;
+            ((ITerminalConnection)ssh).Resize((uint)view.Rows, (uint)view.Columns);
+            SetState("실행 중");
+        });
+    }
+
+    private void OnReady(object? sender, EventArgs e)
+    {
+        // Attach the renderer before the first byte of console output is read.
+        Dispatcher.Invoke(() =>
+        {
+            if (disposed)
+            {
+                pty.Stop();
+                return;
+            }
+            pty.Running = true;
+            view!.Connection = pty;
+            pty.Win32DirectInputMode(true);
+            if (view.Columns > 0 && view.Rows > 0) pty.Resize(view.Columns, view.Rows);
+            SetState("실행 중");
+        });
+    }
+
+    private void SetState(string state)
+    {
+        State = state;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ShowError(Exception ex)
+    {
+        ssh?.Dispose();
+        if (view != null) view.Connection = null;
+        view = null;
+        Child = new TextBlock
+        {
+            Text = $"터미널을 열 수 없습니다.\n{ex.GetBaseException().Message}",
+            Margin = new Thickness(20), Foreground = Brushes.LightSalmon,
+            TextWrapping = TextWrapping.Wrap
+        };
+        SetState("실행 실패");
+    }
+
+    public void FocusTerminal()
+    {
+        if (disposed) return;
+        focusRequested = view?.IsLoaded != true;
+        if (!focusRequested && IsVisible) view!.Focus();
+    }
+
+    public void Send(string input)
+    {
+        if (!IsRunning) throw new InvalidOperationException("실행 중인 세션이 아닙니다.");
+        if (ssh != null) ssh.Send(input);
+        else pty.WriteToTerm(input);
+    }
+
+    public string SelectedText() => !disposed && view?.IsLoaded == true ? view.GetSelectedText() ?? "" : "";
+
+    public void ClearScreen()
+    {
+        if (disposed || view?.IsLoaded != true) return;
+        if (ssh != null) ssh.ClearScreen();
+        else pty.ClearUITerminal();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        ssh?.Dispose();
+        if (container != null) container.MessageHook -= NativeMessage;
+        if (view != null)
+        {
+            view.Loaded -= Start;
+            view.Connection = null;
+        }
+        if (pty.Running) pty.Stop();
+        Child = null;
+        view = null;
+        State = "종료";
+    }
+
+    internal void ApplyTheme(UiTheme theme)
+    {
+        if (disposed || (!themePending && requestedTheme == theme)) return;
+        requestedTheme = theme;
+        themePending = true;
+        var colors = theme switch
+        {
+            UiTheme.Cyberpunk => Cyberpunk,
+            UiTheme.Matrix => Matrix,
+            _ => Enterprise
+        };
+        var background = Rgb(colors.Background);
+        Background = new SolidColorBrush(background);
+
+        // Hidden tabs keep their HWND and connection. Only defer if the HWND is not ready.
+        try
+        {
+            if (view is not { IsLoaded: true } terminal || container == null ||
+                container.Handle == IntPtr.Zero || PresentationSource.FromVisual(terminal) == null) return;
+            var nativeTheme = new TerminalTheme
+            {
+                DefaultBackground = EasyTerminalControl.ColorToVal(background),
+                DefaultForeground = ColorRef(colors.Foreground),
+                DefaultSelectionBackground = ColorRef(colors.Selection),
+                CursorStyle = CursorStyle.SteadyBar,
+                ColorTable = Array.ConvertAll(colors.Ansi, ColorRef)
+            };
+            terminal.SetTheme(nativeTheme, "Cascadia Mono", 12, background);
+            themePending = false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            // A transient renderer failure must not terminate the shell or reconnect SSH.
+            System.Diagnostics.Debug.WriteLine($"Terminal theme deferred: {ex.GetType().Name}");
+        }
+    }
+
+    private static Color Rgb(uint value) => Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value);
+    private static uint ColorRef(uint rgb) => EasyTerminalControl.ColorToVal(Rgb(rgb));
+
+    private sealed record TerminalColors(uint Background, uint Foreground, uint Selection, uint[] Ansi);
+
+    private static readonly TerminalColors Enterprise = new(0x111923, 0xD7E0EC, 0x345978,
+    [
+        0x354252, 0xF06F7D, 0x79CD9C, 0xF0C578, 0x74A7EB, 0xC19AE9, 0x69CFD0, 0xDCE2E8,
+        0x889CAF, 0xFF9584, 0x88E8B8, 0xFFE294, 0x95CAFF, 0xDEB1FF, 0x90EBF3, 0xFFFFFF
+    ]);
+    private static readonly TerminalColors Cyberpunk = new(0x0C0B19, 0xD4DFEF, 0x4C376F,
+    [
+        0x453D66, 0xFF507D, 0x57F3BB, 0xF7F63D, 0x74A4FF, 0xD37DF1, 0x43F3FA, 0xEDE8FF,
+        0x9896B8, 0xFF83A8, 0xAAFFDF, 0xFFFF94, 0xADC9FF, 0xFFADFA, 0xAAFFFF, 0xFFFFFF
+    ]);
+    private static readonly TerminalColors Matrix = new(0x010804, 0x79EB90, 0x145433,
+    [
+        0x103822, 0xFF8577, 0x48DB70, 0xD2E968, 0x59B59A, 0xA8D0A5, 0x59EDBA, 0xBAF7BC,
+        0x509F68, 0xFFB199, 0x78FF90, 0xEFFFA3, 0x84D9B9, 0xD4F6CF, 0x9AFFD8, 0xE7FFEA
+    ]);
+
+    // The renderer calls Start() on attachment, but TermPTY.Start(command) also
+    // starts a reader. Use exactly one background reader so the shell worker can
+    // wait for process exit, close the pseudoconsole and unblock the reader.
+    private sealed class SessionPty : TermPTY, ITerminalConnection
+    {
+        public volatile bool Running;
+        void ITerminalConnection.Start() { }
+
+        protected override void ReadOutputLoop()
+        {
+            _ = Task.Factory.StartNew(() =>
+            {
+                try { base.ReadOutputLoop(); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { Stop(); }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        void ITerminalConnection.Resize(uint rows, uint columns)
+        {
+            if (Running && rows > 0 && columns > 0) Resize((int)columns, (int)rows);
+        }
+
+        void ITerminalConnection.WriteInput(string data)
+        {
+            if (!Running) return;
+            try { WriteToTerm(data); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { Stop(); }
+        }
+
+        public void Stop()
+        {
+            Running = false;
+            try { StopExternalTermOnly(); }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
+            {
+                // The shell may have exited between the status check and Kill.
+                ((ITerminalConnection)this).Close();
+            }
+        }
+    }
+}
