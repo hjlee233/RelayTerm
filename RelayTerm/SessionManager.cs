@@ -42,6 +42,7 @@ public partial class MainWindow
 
     private void FillTree(object? selected = null)
     {
+        RefreshSavedTransfers();
         var collapsed = folders.Where(t => !t.IsExpanded).Select(t => (string)t.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
         SelectOne(null);
         Sessions.Items.Clear();
@@ -153,7 +154,7 @@ public partial class MainWindow
             ActionItem("새 세션…", () => EditProfile(null, path)),
             ActionItem("새 하위 폴더…", () => EditDirectory(null, path)),
             new Separator(),
-            BatchMenuItem("하위 세션 인증 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
+            BatchMenuItem("하위 세션 인증 및 SFTP 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
             ActionItem("폴더 내보내기…", () => ExportScope([], [path], $"{path}  ·  하위 폴더 전체 내보내기")),
             ActionItem("폴더 편집 및 이동…", () => EditDirectory(path, Path.GetDirectoryName(path) ?? "")),
             ActionItem("폴더 삭제…", () => Remove(path))
@@ -181,7 +182,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(ActionItem("세션 삭제…", () => Remove(p)));
         var singleActions = menu.Items.Cast<Control>().ToList();
-        var batch = BatchMenuItem("인증 일괄 설정…", true);
+        var batch = BatchMenuItem("인증 및 SFTP 일괄 설정…", true);
         menu.Items.Insert(3, batch);
         var export = new MenuItem { Header = "선택 항목 내보내기…" };
         export.Click += ExportSelection;
@@ -193,7 +194,7 @@ public partial class MainWindow
             foreach (var item in singleActions) item.Visibility = Shown(picked.Count <= 1);
             connect.Visibility = Shown(picked.Count > 1);
             connect.Header = $"선택한 세션 {picked.Count}개를 각각 새 탭에서 연결";
-            batch.Header = $"인증 일괄 설정…  ({picked.Count}개)";
+            batch.Header = $"인증 및 SFTP 일괄 설정…  ({picked.Count}개)";
         };
         return menu;
     }

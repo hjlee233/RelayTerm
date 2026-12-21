@@ -19,6 +19,10 @@ internal partial class ImportDialog : Window
             dialog.fromArchive = true;
             dialog.Title = "세션 파일 가져오기";
             dialog.Summary.Text += $"   ·   비밀번호 {archive.Sessions.Count(s => s.Password != null)}개   ·   개인 키 {archive.Keys.Length}개";
+            int automatic = incoming.Profiles.Count(p => p.Sftp.HideDialog);
+            int overwrite = incoming.Profiles.Count(p => p.Sftp.Conflict == SftpConflict.Replace);
+            if (automatic > 0 || overwrite > 0)
+                dialog.Summary.Text += $"\nSFTP 창 숨김 {automatic}개   ·   확인 없이 덮어쓰기 {overwrite}개";
             var paths = current.Select(p => Path.Combine(p.Folder, p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             string Label(Profile p)
             {

@@ -8,7 +8,7 @@ internal enum ImportMode { Add, Update, Replace }
 internal sealed partial class SessionStore(string configRoot, bool portable, string? credentialRoot = null)
 {
     private sealed record Entry(string Name, string Folder, string Host, int Port, string User, string? Key,
-        AuthMode? Auth = null, Guid? CredentialId = null);
+        AuthMode? Auth = null, Guid? CredentialId = null, SftpSettings? Sftp = null);
     private sealed record Document(int Version, string[] Folders, Entry[] Sessions);
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private readonly string root = Path.GetFullPath(configRoot);
@@ -47,7 +47,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
                 throw new InvalidDataException("RelayTerm 설정 형식을 확인하세요. 기존 파일은 변경되지 않았습니다.");
             var profiles = doc.Sessions.Select(e => new Profile(e.Name, e.Folder, ShellKind.Ssh, e.Host,
                 e.Port, e.User, ResolveKey(e.Key)) { Auth = e.Auth ?? (e.Key == null ? AuthMode.Ask : AuthMode.Auto),
-                    CredentialId = e.CredentialId }).ToArray();
+                    CredentialId = e.CredentialId, Sftp = e.Sftp ?? new() }).ToArray();
             Validate(doc.Folders, profiles);
             Folders = doc.Folders;
             Profiles = profiles;
@@ -127,6 +127,8 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             if (!known.Contains(p.Folder)) throw new ArgumentException("선택한 폴더가 없습니다.");
             if (p.Kind != ShellKind.Ssh || p.IsQuick) throw new ArgumentException("SSH2 세션만 저장할 수 있습니다.");
             p.Validate();
+            ArgumentNullException.ThrowIfNull(p.Sftp);
+            p.Sftp.Validate();
             if (!Enum.IsDefined(p.Auth) || (p.Auth == AuthMode.Password && string.IsNullOrWhiteSpace(p.User))
                 || (p.CredentialId != null && (p.Auth != AuthMode.Password || p.CredentialId == Guid.Empty)))
                 throw new ArgumentException("세션 인증 방식과 사용자 이름을 확인하세요.");
@@ -141,7 +143,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         if (!initial && !ready) throw new InvalidOperationException("설정을 새로 고친 후 다시 시도하세요.");
         Validate(folders, profiles);
         var doc = new Document(1, folders.ToArray(), profiles.Select(p =>
-            new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId)).ToArray());
+            new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId, p.Sftp)).ToArray());
         string text = JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
         // Serialize writers across app instances, then reject any stale in-memory view.
         using var guard = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
@@ -169,18 +171,24 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         ready = true;
         foreach (var old in previous.Where(p => p.CredentialId != null))
         {
-            if (profiles.Any(p => p.CredentialId == old.CredentialId && SameTarget(p, old))) continue;
+            if (profiles.Any(p => p.CredentialId == old.CredentialId && p.SameTarget(old))) continue;
             try { PasswordVault.Delete(old, credentialRoot); }
             catch (InvalidOperationException) { Warnings = [.. Warnings, "이전 암호화 비밀번호 파일을 정리하지 못했습니다."]; }
         }
     }
 
-    private static bool SameTarget(Profile left, Profile right) =>
-        Names.Equals(left.Host, right.Host) && left.Port == right.Port && left.User == right.User;
+    public Profile SaveSftp(Profile original, SftpSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var updated = original with { Sftp = settings };
+        SaveSession(original, updated);
+        return updated;
+    }
 
     public Profile SaveWithPassword(Profile? original, Profile updated, byte[] password)
     {
         var saved = updated with { Auth = AuthMode.Password, CredentialId = Guid.NewGuid() };
+        if (original != null) saved = saved with { Sftp = saved.Sftp.ForEdit(original, saved) };
         PasswordVault.Store(saved, password, credentialRoot);
         try { SaveSession(original, saved); }
         catch { PasswordVault.Delete(saved, credentialRoot); throw; }
@@ -247,7 +255,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
     public void SaveSession(Profile? original, Profile updated)
     {
         if (original?.CredentialId is Guid id && updated.CredentialId == id &&
-            (!SameTarget(original, updated) || updated.Auth != AuthMode.Password))
+            (!original.SameTarget(updated) || updated.Auth != AuthMode.Password))
             updated = updated with { CredentialId = null };
         var next = Profiles.ToList();
         if (updated.Identity != null && original?.Identity != updated.Identity && !Profile.LocalKeyExists(updated.Identity))
@@ -257,7 +265,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         {
             int index = next.IndexOf(original);
             if (index < 0) throw new InvalidOperationException("대상 세션이 없습니다.");
-            next[index] = updated;
+            next[index] = updated with { Sftp = updated.Sftp.ForEdit(original, updated) };
         }
         Commit(Folders, next);
     }
@@ -326,15 +334,15 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             if (index < 0)
             {
                 var original = mode == ImportMode.Replace ? Profiles.FirstOrDefault(x =>
-                    Names.Equals(x.Folder, p.Folder) && Names.Equals(x.Name, p.Name) && SameTarget(x,p)) : null;
+                    Names.Equals(x.Folder, p.Folder) && Names.Equals(x.Name, p.Name) && x.SameTarget(p)) : null;
                 profiles.Add(original?.Identity != null ? p with { Identity = original.Identity,
                     Auth = original.Auth == AuthMode.PublicKey ? AuthMode.PublicKey : AuthMode.Auto } : p);
             }
             else if (mode == ImportMode.Update)
             {
                 var old = profiles[index];
-                profiles[index] = SameTarget(old, p)
-                    ? p with { Identity = old.Identity ?? p.Identity, Auth = old.Auth, CredentialId = old.CredentialId }
+                profiles[index] = old.SameTarget(p)
+                    ? p with { Identity = old.Identity ?? p.Identity, Auth = old.Auth, CredentialId = old.CredentialId, Sftp = old.Sftp }
                     : p;
             }
         }

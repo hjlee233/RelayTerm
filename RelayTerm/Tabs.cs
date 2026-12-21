@@ -12,6 +12,8 @@ public partial class MainWindow
 {
     private sealed class Tab(int id, Profile profile, TerminalPane terminal)
     {
+        public SftpSession Transfer { get; } = new();
+        public Profile? StoredProfile { get; set; }
         public Func<string?>? CurrentPath { get; set; }
         public int Id { get; } = id;
         public Profile Profile { get; set; } = profile;
@@ -123,6 +125,7 @@ public partial class MainWindow
                 if (LoginDialog.Prompt(this, profile, savedSession, warning, group?.Progress,
                     group == null ? null : () => group.Stop = true) is not { } choice) return null;
                 (profile, secret, remember, save) = choice;
+                profile = profile with { Sftp = profile.Sftp.ForEdit(source, profile) };
                 if (remember && source.CredentialId != null && !save &&
                     !Confirm("인증 설정을 변경하면 기존에 저장한 비밀번호가 삭제됩니다. 계속할까요?")) return null;
             }
@@ -132,9 +135,14 @@ public partial class MainWindow
                 if (secret == null) throw new InvalidOperationException("비밀번호를 입력하세요.");
                 var connection = new PasswordConnection(profile, secret,
                     (algorithm, fingerprint) => VerifyServer(pending, profile, algorithm, fingerprint),
-                    remember ? bytes => Dispatcher.Invoke(() =>
+                    bytes => Dispatcher.Invoke(() =>
                     {
                         if (pending == null || !tabs.Contains(pending)) return;
+                        if (!remember)
+                        {
+                            pending.Transfer.RememberLogin(profile, bytes);
+                            return;
+                        }
                         if (RunChange(() =>
                         {
                             if (save) profile = store.SaveWithPassword(source, profile, bytes);
@@ -142,9 +150,11 @@ public partial class MainWindow
                         }))
                         {
                             pending.Profile = profile;
+                            pending.StoredProfile = profile;
+                            pending.Transfer.RememberLogin(profile, bytes);
                             FillTree(profile);
                         }
-                    }) : null);
+                    }));
                 pane = new TerminalPane(connection);
                 secret = null; // PasswordConnection clears the buffer on completion or cancellation.
                 pane.AuthenticationFailed += (_, _) =>
@@ -167,7 +177,10 @@ public partial class MainWindow
                 }
                 pane = new TerminalPane(cmd);
             }
-            return pending = new Tab(++serial, profile, pane);
+            return pending = new Tab(++serial, profile, pane)
+            {
+                StoredProfile = savedSession ? (remember && profile.Auth != AuthMode.Password ? profile : source) : null
+            };
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)
         {
@@ -203,7 +216,7 @@ public partial class MainWindow
         t.Terminal.StateChanged += (_, _) =>
         {
             if (!tabs.Contains(t)) return;
-            if (!t.Terminal.IsRunning) uploads.GetValueOrDefault(t)?.EndSession();
+            if (!t.Terminal.IsRunning && t.Terminal.State != "인증 중") EndUpload(t);
             if (!visible.Contains(t)) t.Frame.Visibility = Visibility.Collapsed;
             Status.Text = $"{t.Name}  ·  {t.Terminal.State}";
             UpdateUi();
@@ -284,6 +297,7 @@ public partial class MainWindow
             t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
         }
         UpdateTargets();
+        RefreshTransferStatus();
     }
 
     private void LayoutClick(object sender, RoutedEventArgs e)
@@ -416,7 +430,7 @@ public partial class MainWindow
         int failures = 0;
         foreach (var tab in removed)
         {
-            uploads.GetValueOrDefault(tab)?.EndSession();
+            EndUpload(tab);
             Strip.Children.Remove(tab.Header);
             try { tab.Terminal.Dispose(); }
             catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException

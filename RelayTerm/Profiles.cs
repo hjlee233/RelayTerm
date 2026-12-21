@@ -10,6 +10,28 @@ namespace RelayTerm;
 
 public enum ShellKind { Ssh, PowerShell, Cmd }
 public enum AuthMode { Auto, Password, PublicKey, Interactive, Ask }
+public enum SftpConflict { Ask, Skip, Replace }
+
+public sealed record SftpSettings(string Folder = "~", bool PreferCurrent = true, bool HideDialog = false,
+    bool KeepAlive = true, bool UseSshAuth = true, SftpConflict Conflict = SftpConflict.Ask, string User = "")
+{
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Folder) || Folder.Length > 4096 || Folder.Contains('\\') || Folder.Contains("//") ||
+            Folder.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is
+                UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) ||
+            Folder.Split('/').Any(part => part == ".." || part != part.Trim()) ||
+            (Folder.Length >= 2 && char.IsAsciiLetter(Folder[0]) && Folder[1] == ':'))
+            throw new ArgumentException("SFTP 경로를 확인하세요. 홈 폴더는 ~, 하위 폴더 구분은 /를 사용하세요.");
+        if (!Enum.IsDefined(Conflict)) throw new ArgumentException("같은 이름의 파일 처리 방식을 선택하세요.");
+        Profile.ValidateUser(User);
+    }
+
+    // A silent transfer must be confirmed again after an SSH endpoint edit.
+    internal SftpSettings ForEdit(Profile original, Profile updated) =>
+        HideDialog && this == original.Sftp && !original.SameTarget(updated)
+            ? this with { HideDialog = false } : this;
+}
 
 public sealed record Profile(string Name, string Folder, ShellKind Kind, string Host = "",
     int Port = 22, string User = "", string? Identity = null)
@@ -17,6 +39,10 @@ public sealed record Profile(string Name, string Folder, ShellKind Kind, string 
     internal bool IsQuick { get; init; }
     public AuthMode Auth { get; init; } = Kind == ShellKind.Ssh && Identity == null ? AuthMode.Ask : AuthMode.Auto;
     public Guid? CredentialId { get; init; }
+    public SftpSettings Sftp { get; init; } = new();
+
+    internal bool SameTarget(Profile other) => string.Equals(Host, other.Host, StringComparison.OrdinalIgnoreCase)
+        && Port == other.Port && User == other.User;
 
     public static Profile Quick(string input)
     {
@@ -62,7 +88,13 @@ public sealed record Profile(string Name, string Folder, ShellKind Kind, string 
         if (!IsV6(Host) && (!Regex.IsMatch(Host, @"\A[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,252}\z")
                           || Host.Contains("..")))
             throw new ArgumentException("호스트 이름 또는 IP 주소를 확인하세요.");
-        if (User.Length > 0 && !Regex.IsMatch(User, @"\A[\p{L}\p{Nd}_][\p{L}\p{Nd}_.-]*(\\[\p{L}\p{Nd}_][\p{L}\p{Nd}_.-]*)?\z"))
+        ValidateUser(User);
+    }
+
+    internal static void ValidateUser(string user)
+    {
+        if (user == null || (user.Length > 0 &&
+            !Regex.IsMatch(user, @"\A[\p{L}\p{Nd}_][\p{L}\p{Nd}_.-]*(\\[\p{L}\p{Nd}_][\p{L}\p{Nd}_.-]*)?\z")))
             throw new ArgumentException("사용자 이름에 지원하지 않는 문자가 있습니다.");
     }
 

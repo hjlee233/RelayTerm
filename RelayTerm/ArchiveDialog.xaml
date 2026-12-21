@@ -42,7 +42,7 @@
        <TextBlock x:Name="Preview" TextWrapping="Wrap"/>
       </ScrollViewer>
      </Border>
-     <TextBlock Text="폴더 구조, 세션 이름, 호스트, 포트, 사용자 이름과 인증 방식을 저장합니다. 로컬 키 경로는 제외합니다."
+     <TextBlock Text="폴더 구조, 세션 이름, 호스트, 포트, 사용자 이름, 인증 방식과 SFTP 설정을 저장합니다. 로컬 키 경로는 제외합니다."
                 Margin="0,10,0,14" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"/>
      <CheckBox x:Name="Passwords" VerticalContentAlignment="Center" Margin="0,0,0,10"/>
      <CheckBox x:Name="Keys" VerticalContentAlignment="Center" Margin="0,0,0,10"/>

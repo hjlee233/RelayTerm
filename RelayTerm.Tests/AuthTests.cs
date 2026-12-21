@@ -31,6 +31,8 @@ internal static partial class Program
             var p = store.Profiles[0];
             Check(File.ReadAllText(store.FilePath)==before && p.Identity==key && p.Auth==AuthMode.Auto &&
                 Arguments(p).Contains(key) && store.Profiles[1].Auth==AuthMode.Ask, "Old PEM path or auth lost.");
+            Check(store.Profiles.All(profile => profile.Sftp == new SftpSettings()),
+                "Existing settings without SFTP fields should use the defaults.");
             store.SaveSession(p,p with { Auth=AuthMode.Password });
             store.Load();
             Check(store.Profiles[0].Identity==key,"Switching to password lost key.");

@@ -64,7 +64,7 @@ internal sealed partial class SessionStore
                     ? PasswordVault.Read(p, credentialRoot) ?? throw new InvalidOperationException(
                         $"{p.Name}의 저장된 비밀번호를 찾지 못했습니다. 비밀번호를 다시 저장하거나 제외하세요.")
                     : null;
-                entries.Add(new(p.Name, p.Folder, p.Host, p.Port, p.User, p.Auth, password, key));
+                entries.Add(new(p.Name, p.Folder, p.Host, p.Port, p.User, p.Auth, password, key, p.Sftp));
                 if ((bytes += password?.Length ?? 0) > 64 * 1024 * 1024)
                     throw new InvalidDataException("내보내기 파일의 크기 제한을 초과했습니다.");
             }
@@ -89,7 +89,8 @@ internal sealed partial class SessionStore
             if (s.Password != null && (s.Auth != AuthMode.Password || s.Password.Length == 0) ||
                 s.KeyIndex is int i && (i < 0 || i >= archive.Keys.Length))
                 throw new InvalidDataException("세션의 인증 정보를 확인하세요.");
-            return new Profile(s.Name, s.Folder, ShellKind.Ssh, s.Host, s.Port, s.User) { Auth = s.Auth };
+            return new Profile(s.Name, s.Folder, ShellKind.Ssh, s.Host, s.Port, s.User)
+                { Auth = s.Auth, Sftp = s.Sftp ?? new() };
         }).ToArray();
         Validate(archive.Folders, profiles);
         return new Catalog(profiles, []) { Folders = archive.Folders };
@@ -112,8 +113,9 @@ internal sealed partial class SessionStore
                 var p = source.Profiles[i];
                 bool found = existing.TryGetValue(Id(p), out var prior);
                 if (found && mode == ImportMode.Add) continue;
-                var previous = found && SameTarget(prior.Profile, p) ? prior.Profile : null;
+                var previous = found && prior.Profile.SameTarget(p) ? prior.Profile : null;
                 var entry = archive.Sessions[i];
+                if (entry.Sftp == null && previous != null) p = p with { Sftp = previous.Sftp };
                 if (entry.KeyIndex is int index)
                 {
                     if (!keyPaths.TryGetValue(index, out string? path))

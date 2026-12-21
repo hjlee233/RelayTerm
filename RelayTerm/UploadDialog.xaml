@@ -38,6 +38,10 @@
      </StackPanel>
     </Border>
     <StackPanel x:Name="Form">
+     <DockPanel x:Name="Reuse" Margin="0,10,0,0" Visibility="Collapsed">
+      <Button DockPanel.Dock="Right" Content="다시 인증…" Click="ResetLogin"/>
+      <TextBlock x:Name="ReuseLabel" Foreground="{DynamicResource Teal}" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
      <StackPanel x:Name="Credentials">
       <Grid Margin="0,14,0,0">
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -67,7 +71,7 @@
      </StackPanel>
      <DockPanel Margin="0,16,0,6">
       <TextBlock x:Name="SourceLabel" DockPanel.Dock="Right" Foreground="{DynamicResource Mute}"/>
-      <TextBlock Text="서버 폴더" FontWeight="SemiBold"/>
+      <TextBlock Text="이번 업로드 경로" FontWeight="SemiBold"/>
      </DockPanel>
      <DockPanel>
       <Button DockPanel.Dock="Right" Content="찾기…" Click="Browse" Margin="6,0,0,0" ToolTip="SFTP에 연결해 서버 폴더를 조회합니다."/>
@@ -75,7 +79,13 @@
       <Border Style="{StaticResource Input}"><TextBox x:Name="Destination" AutomationProperties.Name="서버 폴더"/></Border>
      </DockPanel>
      <ComboBox x:Name="Directories" Visibility="Collapsed" Margin="0,6,0,0" Height="32" Padding="8,3" SelectionChanged="ChooseDirectory" AutomationProperties.Name="하위 폴더 선택"/>
-     <TextBlock Text="별도 SFTP 연결을 사용합니다. 업로드 시 없는 폴더는 만들고 같은 이름의 파일은 덮어쓰기 전에 확인합니다." TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource Mute}"/>
+     <DockPanel Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Content="위 경로 사용" Margin="6,0,0,0" Click="UseDestination"/>
+      <TextBlock Text="기본 폴더" Margin="0,0,12,0"/>
+      <Border Style="{StaticResource Input}"><TextBox x:Name="DefaultFolder" AutomationProperties.Name="SFTP 기본 폴더"/></Border>
+     </DockPanel>
+     <CheckBox x:Name="HideNext" Content="앞으로 이 창 숨기기" Margin="0,12,0,2" VerticalContentAlignment="Center"/>
+     <TextBlock x:Name="Policy"  TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource Mute}"/>
     </StackPanel>
     <ProgressBar x:Name="Bar" Margin="0,16,0,8" Height="6" Maximum="1" Background="{DynamicResource Line}" BorderThickness="0" Foreground="{DynamicResource Teal}"/>
     <TextBlock x:Name="Feedback" TextWrapping="Wrap"/>

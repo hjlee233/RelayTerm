@@ -26,12 +26,25 @@ internal static partial class TabTests
         var original = prop.GetValue(tab);
         var pane = (TerminalPane)tab.GetType().GetProperty("Terminal", Flags).GetValue(tab);
         Check(!Find<System.Windows.Controls.MenuItem>("UploadMenu").IsEnabled, "local upload menu disabled");
-        prop.SetValue(tab, new Profile("drop-preview", "", ShellKind.Ssh, "example.invalid", 2222, "demo"));
+        prop.SetValue(tab, new Profile("drop-preview", "", ShellKind.Ssh, "example.invalid", 2222, "demo")
+            { Sftp = new SftpSettings("~/configured") });
         Call("EnableUploads", tab);
         var dialogs = (System.Collections.IDictionary)Field(window, "uploads");
         try
         {
-            ((Action<string>)Field(pane, "OutputObserved"))("\x1b]7;file:///tmp/incoming\a");
+            var hover = (Action<bool>)Field(pane, "FileDragChanged");
+            var report = (Action<string>)Field(pane, "OutputObserved");
+            hover(true);
+            Check(Find<System.Windows.Controls.TextBlock>("Status").Text.Contains("~/configured"),
+                "drag previews configured fallback when shell reports no directory");
+            hover(false);
+            report("\x1b]7;file:///tmp/incoming\a");
+            hover(true);
+            Check(Find<System.Windows.Controls.TextBlock>("Status").Text.Contains("/tmp/incoming"),
+                "drag previews the target pane's reported path");
+            // The queued drop must use what was displayed, even after more output.
+            hover(false);
+            report("\x1b]7;file:///tmp/changed\a");
             var drop = (Action<string[]>)Field(pane, "FilesDropped");
             drop([Log]);
             var dialog = (Window)dialogs[tab];
@@ -41,6 +54,9 @@ internal static partial class TabTests
                   ((System.Windows.Controls.TextBlock)dialog.FindName("Address")).Text.Contains("example.invalid:2222") &&
                   ((System.Windows.Controls.TextBox)dialog.FindName("Destination")).Text == "/tmp/incoming",
                   "preview targets inactive split pane and its OSC path");
+            Check(((System.Windows.Controls.TextBox)dialog.FindName("DefaultFolder")).Text == "~/configured" &&
+                  ((System.Windows.Controls.CheckBox)dialog.FindName("HideNext")).IsChecked != true,
+                  "detected path does not change default or enable automatic transfers");
             Check(((System.Windows.Controls.Button)dialog.FindName("Send")).IsEnabled &&
                   Field(dialog, "connection") == null, "upload waits for confirmation without connecting");
             drop([Log]);

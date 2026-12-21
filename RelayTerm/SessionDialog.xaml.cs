@@ -78,6 +78,13 @@ internal partial class SessionDialog : Window
         else
         {
             Title = original == null ? "새 SSH 세션" : "SSH 세션 편집";
+            SizeToContent = SizeToContent.Manual;
+            ResizeMode = ResizeMode.CanResize;
+            MinWidth = 460;
+            MinHeight = 380;
+            Width = Math.Min(560, SystemParameters.WorkArea.Width);
+            Height = Math.Min(652, MaxHeight);
+            Sftp.LoadSettings(original?.Sftp ?? new SftpSettings());
             ItemName.Text = original?.Name ?? "";
             Host.Text = original?.Host ?? "";
             Port.Text = (original?.Port ?? 22).ToString(CultureInfo.InvariantCulture);
@@ -197,9 +204,12 @@ internal partial class SessionDialog : Window
 
     private void Reject(Control control, string message)
     {
+        if (SshFields.IsAncestorOf(control)) SshTab.IsChecked = true;
+        if (Sftp.IsAncestorOf(control)) SftpTab.IsChecked = true;
         Error.Text = message;
         Error.Visibility = Visibility.Visible;
         control.Focus();
+        control.BringIntoView();
         if (control is TextBox input) input.SelectAll();
     }
 
@@ -248,8 +258,15 @@ internal partial class SessionDialog : Window
                 Reject(Identity, "로컬 드라이브에 있는 개인 키 파일의 전체 경로를 입력하거나 선택하세요.");
                 return;
             }
+            SftpSettings transfer;
+            try { transfer = Sftp.ReadSettings(); }
+            catch (ArgumentException ex)
+            {
+                Reject(Sftp.InvalidField(ex), ex.Message);
+                return;
+            }
             var profile = new Profile(name, parent, ShellKind.Ssh, Host.Text.Trim(), port, User.Text.Trim(), key)
-                { Auth = Authentication };
+                { Auth = Authentication, Sftp = transfer };
             try { profile.Validate(); }
             catch (ArgumentException ex)
             {
@@ -269,7 +286,7 @@ internal partial class SessionDialog : Window
                     return;
                 }
             }
-            result = profile;
+            result = original == null ? profile : profile with { Sftp = transfer.ForEdit(original, profile) };
         }
         DialogResult = true;
     }

@@ -551,6 +551,7 @@ internal static partial class TabTests
         Check(Find<MenuItem>("ThemeEnterprise").IsChecked, "Enterprise is the default theme");
         CheckThemeIcon(window, "Enterprise");
         CheckArchiveControls();
+        CheckSftpEditors(store);
         await CheckThemeMenu();
         await CheckMatrixText(file);
         ChooseTheme("Matrix");

@@ -6,13 +6,15 @@ using System.Text;
 namespace RelayTerm;
 
 internal sealed record ArchiveSession(string Name, string Folder, string Host, int Port, string User,
-    AuthMode Auth, byte[]? Password, int? KeyIndex);
+    AuthMode Auth, byte[]? Password, int? KeyIndex, SftpSettings? Sftp = null);
 
 internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Sessions, byte[][] Keys) : IDisposable
 {
-    // v1: magic, mode, payload length (little endian), then either
+    // Both versions: magic, mode, payload length (little endian), then either
     // SHA-256 checksum + public payload, or salt + nonce + GCM tag + ciphertext.
-    private static ReadOnlySpan<byte> Magic => "RLYTERM1"u8;
+    // v2 adds non-secret SFTP settings before each session's password blob.
+    private static ReadOnlySpan<byte> Magic => "RLYTERM2"u8;
+    private static ReadOnlySpan<byte> LegacyMagic => "RLYTERM1"u8;
     private const int Header = 13, Salt = 16, Nonce = 12, Tag = 16, Checksum = 32;
     private const int Rounds = 600_000;
     private const int MaxFile = 64 * 1024 * 1024;
@@ -95,7 +97,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
             else if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file.AsSpan(prefix)),
                          file.AsSpan(Header, Checksum)))
                 throw new InvalidDataException("세션 파일이 손상되었습니다.");
-            return ReadPayload(payload, encrypted ? 0 : prefix, encrypted);
+            return ReadPayload(payload, encrypted ? 0 : prefix, encrypted, header[..8].SequenceEqual(Magic));
         }
         finally
         {
@@ -110,7 +112,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         if (size is < Header or > MaxFile)
             throw new InvalidDataException("세션 파일의 크기가 잘못되었습니다. 최대 64 MiB까지 지원합니다.");
         input.ReadExactly(header);
-        if (!header[..8].SequenceEqual(Magic) || header[8] > 1)
+        if ((!header[..8].SequenceEqual(Magic) && !header[..8].SequenceEqual(LegacyMagic)) || header[8] > 1)
             throw new InvalidDataException("지원하지 않는 RelayTerm 세션 파일입니다.");
         bool encrypted = header[8] == 1;
         int length = BinaryPrimitives.ReadInt32LittleEndian(header[9..]);
@@ -201,6 +203,9 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         foreach (var s in Sessions)
         {
             bytes += TextSize(s.Name) + TextSize(s.Folder) + TextSize(s.Host) + TextSize(s.User) + 16;
+            var settings = s.Sftp ?? new SftpSettings();
+            settings.Validate();
+            bytes += TextSize(settings.Folder) + TextSize(settings.User) + 8;
             CheckSession(s.Name, s.Folder, s.Port, s.Auth, s.KeyIndex ?? -1, Keys.Length);
             if (s.KeyIndex < 0) throw new InvalidDataException("잘못된 개인 키 참조입니다.");
             if (s.Password != null) bytes += Bound(s.Password.Length, MaxPassword, 1);
@@ -238,13 +243,19 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         {
             Text(s.Name); Text(s.Folder); Text(s.Host); Text(s.User);
             Number(s.Port); Number((int)s.Auth); Number(s.KeyIndex ?? -1);
+            var settings = s.Sftp ?? new SftpSettings();
+            Text(settings.Folder);
+            Text(settings.User);
+            Number((int)settings.Conflict);
+            Number((settings.PreferCurrent ? 1 : 0) | (settings.HideDialog ? 2 : 0) |
+                (settings.KeepAlive ? 4 : 0) | (settings.UseSshAuth ? 8 : 0));
             Blob(s.Password);
         }
         foreach (var key in Keys) Blob(key);
         if (pos != data.Length) throw new InvalidDataException("내보내기 도중 데이터가 변경되었습니다.");
     }
 
-    private static SessionArchive ReadPayload(byte[] data, int pos, bool encrypted)
+    private static SessionArchive ReadPayload(byte[] data, int pos, bool encrypted, bool hasSftp)
     {
         ReadOnlySpan<byte> Take(int count)
         {
@@ -255,6 +266,17 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         }
         int Number() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
         string Text() => Utf8.GetString(Take(Bound(Number(), MaxText)));
+        SftpSettings ReadSettings()
+        {
+            string folder = Text(), user = Text();
+            var conflict = (SftpConflict)Number();
+            int flags = Bound(Number(), 15);
+            var settings = new SftpSettings(folder, (flags & 1) != 0, (flags & 2) != 0,
+                (flags & 4) != 0, (flags & 8) != 0, conflict, user);
+            try { settings.Validate(); }
+            catch (ArgumentException ex) { throw new InvalidDataException("잘못된 SFTP 설정입니다.", ex); }
+            return settings;
+        }
         int folders = Bound(Number(), MaxItems);
         int sessions = Bound(Number(), MaxItems);
         int keys = Bound(Number(), encrypted ? MaxKeys : 0);
@@ -273,10 +295,11 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
                 var auth = (AuthMode)Number();
                 int index = Number();
                 CheckSession(name, folder, port, auth, index, keys);
+                var settings = hasSftp ? ReadSettings() : null;
                 int length = Number();
                 byte[]? password = length == -1 ? null : Take(Bound(length, encrypted ? MaxPassword : 0, 1)).ToArray();
                 archive.Sessions[i] = new ArchiveSession(name, folder, host, port, user, auth, password,
-                    index < 0 ? null : index);
+                    index < 0 ? null : index, settings);
             }
             for (int i = 0; i < keys; ++i)
                 archive.Keys[i] = Take(Bound(Number(), MaxKey, 1)).ToArray();

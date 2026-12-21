@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Windows;
 using Microsoft.Win32;
 using Renci.SshNet;
@@ -13,7 +12,12 @@ internal partial class UploadDialog : Window
 {
     private readonly Profile target;
     private readonly Func<string, string, bool> verify;
-    private readonly Action<string> remember;
+    private readonly Action<SftpSettings> remember;
+    private readonly SftpSession session;
+    private readonly string[] paths;
+    private bool background, started;
+    internal event Action<string,double?>? ProgressChanged;
+    internal event Action? FinishedStep;
     private readonly Stopwatch timer = new();
     private CancellationTokenSource? pending;
     private UploadPlan? plan;
@@ -21,22 +25,27 @@ internal partial class UploadDialog : Window
     private bool closing, completed;
     public bool Busy => pending != null;
 
-    public UploadDialog(Profile profile, string[] files, string? reported, string? previous,
-        Func<string, string, bool> verify, Action<string> remember)
+    public UploadDialog(Profile profile, string[] files, string? reported, SftpSession session,
+        Func<string, string, bool> verify, Action<SftpSettings> remember)
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height * 0.93;
         target = profile;
         this.verify = verify;
         this.remember = remember;
+        this.session = session;
+        paths = files;
+        session.Bind(profile);
         Heading.Text = profile.Name;
         string host = profile.Host.Contains(':') ? $"[{profile.Host}]" : profile.Host;
         Address.Text = $"SFTP   {host}:{profile.Port}";
-        User.Text = profile.User.Length > 0 ? profile.User : Environment.UserName;
-        User.IsReadOnly = profile.User.Length > 0;
-        bool saved = profile.Auth == AuthMode.Password && PasswordVault.Exists(profile);
+        var settings = profile.Sftp;
+        bool custom = !settings.UseSshAuth && settings.User.Length > 0;
+        User.Text = custom ? settings.User : profile.User.Length > 0 ? profile.User : Environment.UserName;
+        User.IsReadOnly = settings.UseSshAuth && profile.User.Length > 0;
+        bool saved = settings.UseSshAuth && profile.Auth == AuthMode.Password && PasswordVault.Exists(profile);
         Stored.Visibility = ShowIf(saved);
-        KeyPath.Text = profile.Identity ?? "사용할 개인 키를 선택하세요.";
+        KeyPath.Text = (settings.UseSshAuth ? profile.Identity : null) ?? "사용할 개인 키를 선택하세요.";
         Method.SelectionChanged += (_, _) =>
         {
             Secret.Clear();
@@ -45,22 +54,73 @@ internal partial class UploadDialog : Window
             SecretRow.Visibility = ShowIf(Method.SelectedItem != Stored);
             SecretLabel.Text = key ? "키 암호 (선택)" : "비밀번호";
         };
-        Method.SelectedItem = saved ? Stored : profile.Identity != null && profile.Auth != AuthMode.Password ? KeyFile : Manual;
-        Destination.Text = reported ?? previous ?? "~";
-        SourceLabel.Text = reported != null ? "셸이 알린 경로 · 확인 필요" : previous != null ? "최근 업로드 경로" : "SFTP 홈";
+        Method.SelectedItem = saved ? Stored : settings.UseSshAuth && profile.Identity != null && profile.Auth is AuthMode.PublicKey or AuthMode.Auto ? KeyFile : Manual;
+        ShowLogin();
+        string proposed = RemoteDirectory.Resolve(settings, reported);
+        bool current = settings.PreferCurrent && reported == proposed;
+        Destination.Text = proposed;
+        DefaultFolder.Text = settings.Folder;
+        HideNext.IsChecked = settings.HideDialog;
+        string conflict = settings.Conflict switch { SftpConflict.Skip => "건너뜁니다.", SftpConflict.Replace => "자동으로 덮어씁니다.", _ => "교체 전에 확인합니다." };
+        Policy.Text = (settings.PreferCurrent ? "셸이 경로를 알리지 않으면 기본 폴더를 사용합니다. " : "기본 폴더를 우선 사용합니다. ") +
+            "같은 이름의 파일은 " + conflict + "\n성공 후 설정을 " + (profile.IsQuick ? "이 탭에만" : "세션에") + " 적용합니다.";
+        SourceLabel.Text = current ? "셸이 알린 경로" : proposed == "~" ? "SFTP 홈" : "SFTP 기본 폴더";
         Destination.CaretIndex = Destination.Text.Length;
         Destination.TextChanged += (_, _) =>
         {
             SourceLabel.Text = "";
             Directories.Visibility = Visibility.Collapsed;
         };
-        Loaded += async (_, _) => await Prepare(files);
+        string priorDefault = DefaultFolder.Text;
+        DefaultFolder.TextChanged += (_, _) =>
+        {
+            if (!current && Destination.Text == priorDefault) Destination.Text = DefaultFolder.Text;
+            priorDefault = DefaultFolder.Text;
+        };
         Closing += (_, e) =>
         {
             closing = true;
             if (Busy) { e.Cancel = true; Cancel(); }
         };
-        Closed += (_, _) => { Secret.Clear(); Disconnect(); };
+        Closed += (_, _) =>
+        {
+            Secret.Clear();
+            if (!target.Sftp.KeepAlive) session.Reset();
+            connection = null;
+        };
+    }
+
+    public async void Start(bool automatic)
+    {
+        if (started) return;
+        started = true;
+        background = automatic && (session.Cached || Method.SelectedItem != Manual);
+        if (!background) Show();
+        await Prepare(paths);
+        if (background && !closing && plan != null) await Execute(false);
+    }
+
+    private void UseDestination(object sender, RoutedEventArgs e) => DefaultFolder.Text = Destination.Text;
+    private void ShowLogin()
+    {
+        bool reused = session.Cached;
+        Reuse.Visibility = ShowIf(reused);
+        Credentials.Visibility = ShowIf(!reused);
+        if (reused)
+        {
+            User.Text = session.Login!;
+            ReuseLabel.Text = $"{session.Login}   ·   이 탭의 SFTP 인증 사용";
+        }
+    }
+
+    private void ResetLogin(object sender, RoutedEventArgs e)
+    {
+        session.Reset();
+        session.Bind(target);
+        connection = null;
+        Credentials.IsEnabled = true;
+        ShowLogin();
+        Secret.Focus();
     }
 
     private static Visibility ShowIf(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
@@ -82,6 +142,7 @@ internal partial class UploadDialog : Window
         Detail.Text = "";
         Feedback.SetResourceReference(ForegroundProperty, "Ink");
         Feedback.Text = label;
+        ProgressChanged?.Invoke(label, null);
         return pending.Token;
     }
 
@@ -94,11 +155,13 @@ internal partial class UploadDialog : Window
         Stop.IsEnabled = true;
         Form.IsEnabled = Send.IsEnabled = !completed && plan != null;
         Credentials.IsEnabled = connection == null;
+        FinishedStep?.Invoke();
         if (closing) Close();
     }
 
-    private void Cancel()
+    internal void Cancel()
     {
+        if (background) closing = true;
         Stop.IsEnabled = false;
         Feedback.Text = "취소 중…";
         pending?.Cancel();
@@ -106,7 +169,9 @@ internal partial class UploadDialog : Window
 
     public void EndSession()
     {
-        if (!closing) Close();
+        if (closing) return;
+        if (Busy) { closing = true; Cancel(); }
+        else Close();
     }
 
     private void StopClick(object sender, RoutedEventArgs e)
@@ -126,6 +191,7 @@ internal partial class UploadDialog : Window
             Files.Text = string.Join("\n", roots.Select(i => i.Directory ? i.RelativePath + "/" :
                 $"{i.RelativePath}   ·   {Size(i.Length)}")) + (files.Length > 100 ? $"\n외 {files.Length - 100}개" : "");
             Feedback.Text = "대상 서버와 폴더를 확인하세요.";
+            ProgressChanged?.Invoke(Feedback.Text, null);
         }
         catch (Exception ex) { Summary.Text = "항목 확인 실패"; Failure(ex); }
         finally { End(); }
@@ -166,23 +232,20 @@ internal partial class UploadDialog : Window
             string destination = Destination.Text;
             if (string.IsNullOrWhiteSpace(destination) || destination != destination.Trim())
                 throw new ArgumentException("서버 폴더를 입력하고 앞뒤 공백을 확인하세요.");
+            var settings = target.Sftp with { Folder = DefaultFolder.Text.Trim(), HideDialog = HideNext.IsChecked == true };
+            if (!settings.UseSshAuth && (settings.User.Length != 0 || User.Text.Trim() != (target.User.Length == 0 ? Environment.UserName : target.User)))
+                settings = settings with { User = User.Text.Trim() };
+            settings.Validate();
             var profile = target with { User = User.Text.Trim() };
             profile.Validate();
             if (profile.User.Length == 0) throw new ArgumentException("SFTP 사용자 이름을 입력하세요.");
-            if (connection == null)
-            {
-                bool saved = Method.SelectedItem == Stored;
-                string? key = Method.SelectedItem == KeyFile ? KeyPath.Text : null;
-                byte[] secret = saved ? PasswordVault.Read(target) ?? throw new InvalidOperationException("저장된 비밀번호를 찾지 못했습니다.")
-                    : SessionDialog.ReadPassword(Secret);
-                Secret.Clear();
-                try
-                {
-                    if (key == null && secret.Length == 0) throw new ArgumentException("비밀번호를 입력하세요.");
-                    connection = await Task.Run(() => Connect(profile, key, secret, token));
-                }
-                finally { CryptographicOperations.ZeroMemory(secret); }
-            }
+            bool saved = Method.SelectedItem == Stored;
+            string? key = Method.SelectedItem == KeyFile ? KeyPath.Text : null;
+            byte[] secret = SessionDialog.ReadPassword(Secret);
+            Secret.Clear();
+            try { connection = await session.AcquireAsync(profile, saved, key, secret, verify, token); }
+            finally { CryptographicOperations.ZeroMemory(secret); }
+            ShowLogin();
             token.ThrowIfCancellationRequested();
             var client = connection;
             if (browse)
@@ -207,6 +270,7 @@ internal partial class UploadDialog : Window
                 if (choices.Count > 0 && !closing)
                     _ = Dispatcher.InvokeAsync(() => { if (!closing && !Busy) Directories.IsDropDownOpen = true; });
                 Feedback.Text = choices.Count > 0 ? "이동할 폴더를 선택하거나 현재 경로에 업로드하세요." : "하위 폴더가 없습니다.";
+                ProgressChanged?.Invoke(Feedback.Text, null);
                 return;
             }
             Feedback.Text = "업로드 준비 중…";
@@ -217,13 +281,16 @@ internal partial class UploadDialog : Window
                 Bar.IsIndeterminate = false;
                 Bar.Value = plan.TotalBytes == 0 ? 0 : Math.Min(1, (double)p.Bytes / plan.TotalBytes);
                 Detail.Text = p.Name;
+                ProgressChanged?.Invoke($"{p.Name}   ·   {Bar.Value:P0}   ·   {Size((long)(p.Bytes / Math.Max(.1, timer.Elapsed.TotalSeconds)))}/s", Bar.Value);
                 Feedback.Text = $"{p.Completed:N0}개 전송   ·   {p.Skipped:N0}개 건너뜀   ·   {Size(p.Bytes)}   ·   {Size((long)(p.Bytes / Math.Max(.1, timer.Elapsed.TotalSeconds)))}/s";
             });
             int skipped = 0;
             OverwriteChoice Conflict(string path) => Dispatcher.Invoke(() =>
             {
                 if (closing || token.IsCancellationRequested) return OverwriteChoice.Cancel;
-                var answer = MessageBox.Show(this, $"{Address.Text}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
+                if (settings.Conflict == SftpConflict.Replace) return OverwriteChoice.Replace;
+                if (settings.Conflict == SftpConflict.Skip) { skipped++; return OverwriteChoice.Skip; }
+                var answer = MessageBox.Show(background ? Owner : this, $"{Address.Text}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
                     "덮어쓰기 확인", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (answer == MessageBoxResult.No) skipped++;
                 return answer switch { MessageBoxResult.Yes => OverwriteChoice.Replace,
@@ -234,38 +301,29 @@ internal partial class UploadDialog : Window
             Bar.Value = 1;
             Feedback.Text = $"완료   ·   파일 {plan.FileCount - skipped:N0}개 전송   ·   {skipped:N0}개 건너뜀";
             Detail.Text = UploadTransfer.Destination(client.WorkingDirectory, destination);
-            if (target.User == profile.User || profile.User == Environment.UserName) remember(destination);
-            if (AutoClose.IsChecked == true && skipped == 0) closing = true;
-            Disconnect();
+            ProgressChanged?.Invoke($"{Feedback.Text}   ·   {Detail.Text}", 1);
+            if (!closing && settings != target.Sftp)
+            {
+                remember(settings);
+                session.Applied(settings);
+            }
+            if (background || settings.HideDialog || AutoClose.IsChecked == true && skipped == 0) closing = true;
+            if (!settings.KeepAlive) session.Reset();
+            connection = null;
         }
-        catch (Exception ex) { Failure(ex); Disconnect(); }
-        finally { End(); }
-    }
-
-    private async Task<SftpClient> Connect(Profile profile, string? key, byte[] secret, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        if (key != null && !Profile.LocalKeyExists(key)) throw new ArgumentException("로컬 개인 키 파일을 선택하세요.");
-        using var file = key == null ? null : new PrivateKeyFile(key, secret.Length == 0 ? null : Encoding.UTF8.GetString(secret));
-        using AuthenticationMethod auth = file == null ? new PasswordAuthenticationMethod(profile.User, secret)
-            : new PrivateKeyAuthenticationMethod(profile.User, file);
-        var info = new ConnectionInfo(profile.Host, profile.Port, profile.User, auth) { Timeout = TimeSpan.FromSeconds(25) };
-        var client = new SftpClient(info) { OperationTimeout = TimeSpan.FromSeconds(30) };
-        client.HostKeyReceived += (_, e) =>
+        catch (Exception ex)
         {
-            e.CanTrust = false;
-            e.CanTrust = !token.IsCancellationRequested && verify(e.HostKeyName, "SHA256:" + e.FingerPrintSHA256)
-                && !token.IsCancellationRequested;
-        };
-        try { await client.ConnectAsync(token); return client; }
-        catch { client.Dispose(); throw; }
-    }
-
-    private void Disconnect()
-    {
-        if (connection is not { } client) return;
-        connection = null;
-        _ = Task.Run(client.Dispose);
+            if (!completed)
+            {
+                if (ex is SshAuthenticationException or SshPassPhraseNullOrEmptyException or CryptographicException ||
+                    !session.Connected && !token.IsCancellationRequested)
+                    ResetLogin(this, new RoutedEventArgs());
+                else if (!target.Sftp.KeepAlive) session.Reset();
+                connection = null;
+            }
+            Failure(ex);
+        }
+        finally { End(); }
     }
 
     private void Failure(Exception ex)
@@ -278,7 +336,15 @@ internal partial class UploadDialog : Window
             SshAuthenticationException => "SFTP 인증에 실패했습니다. 사용자 이름과 인증 방식을 확인하세요.",
             SshPassPhraseNullOrEmptyException => "개인 키 암호를 입력하세요.",
             NotSupportedException => "서버가 이 작업을 지원하지 않습니다. 파일 교체에는 POSIX rename이 필요합니다.",
-            _ => "처리 실패 · " + ex.Message
+            _ => (completed ? "업로드 완료 · 설정 저장 실패 · " : "처리 실패 · ") + ex.Message
         };
+        bool cancelled = pending?.IsCancellationRequested == true || ex is OperationCanceledException;
+        ProgressChanged?.Invoke(Feedback.Text, 1);
+        if (background && cancelled) closing = true;
+        if (background && !closing)
+        {
+            background = false;
+            Show();
+        }
     }
 }

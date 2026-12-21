@@ -15,6 +15,7 @@ internal static partial class Program
             BatchPreview, BatchLifecycle, BatchInvalidInputs, BatchStaleRollback,
             ArchiveSelection, ArchivePrivacy, ArchiveEncryption, ArchiveImportModes,
             ArchiveUpdateCredentials, ArchiveRollback,
+            SftpValidation, SftpPersistence, SftpBatch, SftpServerChange, SftpArchiveRoundTrip, SftpArchiveV1,
             FirstRunOnly, SessionAndFolderEdits, InvalidEdits, ImportConflicts, CorruptStore,
             PortableSessionMove, MigratePortableLinks,
             MatrixDefaultsAndDigits, MatrixImportAndReset, MatrixInvalidInput,

@@ -32,6 +32,14 @@ internal partial class BatchAuthDialog : Window
         this.store = store;
         this.scope = scope;
         this.targets = targets.ToArray();
+        var first = this.targets[0].Sftp;
+        bool shared = this.targets.All(p => p.Sftp == first);
+        Sftp.LoadSettings(shared ? first : new SftpSettings());
+        SftpHint.Text = shared
+            ? "선택하면 아래의 모든 SFTP 설정을 적용합니다. SSH 인증은 SSH 탭에서 따로 변경할 수 있습니다."
+            : "세션별 SFTP 설정이 다릅니다. 선택하면 각 세션의 SFTP 설정 전체가 아래 값으로 바뀝니다.";
+        ApplySftp.Checked += (_, _) => UpdateFields();
+        ApplySftp.Unchecked += (_, _) => UpdateFields();
         PasswordChoice.SelectionChanged += (_, _) =>
         {
             bool set = PasswordChoice.SelectedIndex == 1;
@@ -58,7 +66,7 @@ internal partial class BatchAuthDialog : Window
         SecretField.Visibility = VisibleIf(PasswordChoice.SelectedIndex == 1);
         KeyField.Visibility = VisibleIf(KeyChoice.SelectedIndex == 1);
         Review.IsEnabled = AuthChoice.SelectedIndex > 0 || UserChoice.SelectedIndex > 0 ||
-            PasswordChoice.SelectedIndex > 0 || KeyChoice.SelectedIndex > 0;
+            PasswordChoice.SelectedIndex > 0 || KeyChoice.SelectedIndex > 0 || ApplySftp.IsChecked == true;
         Hint.Text = PasswordChoice.SelectedIndex == 1
             ? "모든 대상에 같은 비밀번호를 저장하고 비밀번호 인증으로 전환합니다. 각 세션에 사용자 이름이 필요합니다."
             : KeyChoice.SelectedIndex == 1
@@ -81,14 +89,15 @@ internal partial class BatchAuthDialog : Window
     {
         bool confirm = reviewed != null;
         Step.Text = confirm ? "2 / 2" : "1 / 2";
-        Heading.Text = confirm ? "변경 내용 확인" : "인증 정보 일괄 설정";
-        Description.Text = scope ?? (confirm ? "저장할 세션과 변경 후 인증 정보를 확인하세요." : "선택한 세션에 공통으로 적용할 항목을 지정하세요.");
+        Heading.Text = confirm ? "변경 내용 확인" : Title;
+        Description.Text = scope ?? (confirm ? "저장할 세션과 변경 후 설정을 확인하세요." : "선택한 세션에 공통으로 적용할 항목을 지정하세요.");
         CountLabel.Text = $"{(confirm ? "변경 후" : "적용 대상")}  ·  세션 {targets.Length}개";
         TargetList.ItemsSource = profiles.Select(p => new
         {
             Name = Path.Combine(p.Folder, p.Name),
             Address = (p.User.Length > 0 ? p.User + "@" : "") +
-                (p.Host.Contains(':') ? $"[{p.Host}]" : p.Host) + $":{p.Port}",
+                (p.Host.Contains(':') ? $"[{p.Host}]" : p.Host) + $":{p.Port}" +
+                (reviewed?.Sftp != null ? $"  ·  SFTP {p.Sftp.Folder}" : ""),
             Mode = ModeName(p.Auth)
         }).ToArray();
         TargetList.ScrollIntoView(TargetList.Items[0]);
@@ -103,7 +112,8 @@ internal partial class BatchAuthDialog : Window
     {
         reviewed = null;
         ShowStep(targets);
-        AuthChoice.Focus();
+        if (SftpTab.IsChecked == true) ApplySftp.Focus();
+        else AuthChoice.Focus();
     }
 
     private void Browse(object sender, RoutedEventArgs e)
@@ -125,6 +135,8 @@ internal partial class BatchAuthDialog : Window
 
     private void Reject(Control control, string message)
     {
+        if (SshFields.IsAncestorOf(control)) SshTab.IsChecked = true;
+        if (control == ApplySftp || Sftp.IsAncestorOf(control)) SftpTab.IsChecked = true;
         Error.Text = message;
         Error.Visibility = Visibility.Visible;
         control.Focus();
@@ -162,7 +174,17 @@ internal partial class BatchAuthDialog : Window
             Reject(Identity, "로컬 드라이브에 있는 개인 키 파일의 전체 경로를 지정하세요.");
             return;
         }
-        var changes = new BatchAuth(auth, user, password, key, path);
+        SftpSettings? transfer = null;
+        if (ApplySftp.IsChecked == true)
+        {
+            try { transfer = Sftp.ReadSettings(); }
+            catch (ArgumentException ex)
+            {
+                Reject(Sftp.InvalidField(ex), ex.Message);
+                return;
+            }
+        }
+        var changes = new BatchAuth(auth, user, password, key, path) { Sftp = transfer };
         var preview = targets.Select(changes.Preview).ToArray();
         int missing = preview.Count(p => p.Auth == AuthMode.Password && string.IsNullOrWhiteSpace(p.User));
         if (missing != 0)
@@ -173,13 +195,14 @@ internal partial class BatchAuthDialog : Window
         try { foreach (var profile in preview) profile.Validate(); }
         catch (ArgumentException ex)
         {
-            Reject(UserField.IsVisible ? User : UserChoice, ex.Message);
+            Reject(UserChoice.SelectedIndex == 1 ? User : UserChoice, ex.Message);
             return;
         }
         int changed = targets.Zip(preview).Count(pair => pair.First != pair.Second || password == BatchAction.Set);
         if (changed == 0)
         {
-            Reject(AuthChoice.IsEnabled ? AuthChoice : PasswordChoice, "기존 설정과 동일합니다. 변경할 항목을 확인하세요.");
+            Reject(transfer != null ? ApplySftp : AuthChoice.IsEnabled ? AuthChoice : PasswordChoice,
+                "기존 설정과 동일합니다. 변경할 항목을 확인하세요.");
             return;
         }
         int removed = targets.Zip(preview).Count(pair => pair.First.CredentialId != null && pair.Second.CredentialId == null);
@@ -195,6 +218,22 @@ internal partial class BatchAuthDialog : Window
             if (inactive != 0) summary.Add($"{inactive}개 세션은 현재 인증 방식에서 지정한 키를 자동으로 사용하지 않습니다.");
         }
         if (key == BatchAction.Clear) summary.Add("PEM 연결 해제  ·  키 파일은 그대로 유지");
+        if (transfer != null)
+        {
+            string account = transfer.UseSshAuth ? "SSH 인증 정보 사용"
+                : "별도 인증 / " + (transfer.User.Length == 0 ? "SSH 사용자 이름 사용" : transfer.User);
+            summary.Add($"SFTP 인증  ·  {account}");
+            summary.Add($"기본 서버 폴더  ·  {transfer.Folder}" +
+                (transfer.PreferCurrent ? " (터미널 현재 경로 우선)" : " (기본 폴더 우선)"));
+            summary.Add($"같은 이름의 파일  ·  {SftpEditor.ConflictName(transfer.Conflict)}");
+            summary.Add("업로드 후 SFTP 연결  ·  " + (transfer.KeepAlive ? "유지" : "종료"));
+            int hidden = preview.Count(p => p.Sftp.HideDialog);
+            summary.Add("파일을 끌어 놓을 때 업로드 창  ·  " +
+                (hidden == 0 ? "표시" : hidden == preview.Length ? "숨기기" : $"{hidden}개 숨기기, 나머지 표시"));
+        }
+        int reset = targets.Zip(preview).Count(pair => (transfer ?? pair.First.Sftp).HideDialog && !pair.Second.Sftp.HideDialog);
+        if (reset != 0)
+            summary.Add($"SSH 사용자가 바뀌는 세션 {reset}개는 업로드 창을 다시 표시합니다.");
         Summary.Text = string.Join(Environment.NewLine, summary);
         Warning.Text = $"세션 {removed}개의 기존 저장 비밀번호가 삭제됩니다. 삭제한 비밀번호는 복구할 수 없습니다.";
         WarningPanel.Visibility = VisibleIf(removed > 0);

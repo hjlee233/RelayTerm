@@ -1,52 +1,96 @@
+using System.Globalization;
 using System.Text;
 
 namespace RelayTerm;
 
-// OSC 7 is an untrusted suggestion for the confirmation window. Never use it
-// to change hosts, run commands or initiate a transfer.
+// A shell may report its directory. Never use terminal output to select a host,
+// issue a command or initiate a transfer. Ordinary screen text is ignored.
 internal sealed class RemoteDirectory
 {
-    private const string Prefix = "\x1b]7;file://";
+    private const string Osc7 = "\x1b]7;";
+    private const string CurrentDir = "\x1b]1337;CurrentDir=";
+    private const int MaxLength = 4096;
     private readonly StringBuilder value = new();
-    private int matched;
+    private int fileMatch, dirMatch;
+    private string? report;
     private bool escape;
     private volatile string? current;
     public string? Current => current;
+
+    internal static string Resolve(SftpSettings settings, string? reported)
+    {
+        if (settings.PreferCurrent && reported != null && SafePath(reported)) return reported;
+        return string.IsNullOrWhiteSpace(settings.Folder) ? "~" : settings.Folder;
+    }
 
     public void Observe(string chunk)
     {
         lock (value)
         {
-            if (matched == 0 && !chunk.Contains('\x1b')) return;
+            if (report == null && fileMatch == 0 && dirMatch == 0 && !chunk.Contains('\x1b')) return;
             foreach (char c in chunk)
             {
-                if (matched < Prefix.Length)
+                if (report == null)
                 {
-                    matched = c == Prefix[matched] ? matched + 1 : c == Prefix[0] ? 1 : 0;
+                    fileMatch = Match(Osc7, fileMatch, c);
+                    dirMatch = Match(CurrentDir, dirMatch, c);
+                    if (fileMatch != Osc7.Length && dirMatch != CurrentDir.Length) continue;
+                    report = fileMatch == Osc7.Length ? Osc7 : CurrentDir;
+                    fileMatch = dirMatch = 0;
+                    // A truncated or malformed update must not reuse the previous directory.
+                    current = null;
                     continue;
                 }
-                if (escape || c == '\a' || char.IsControl(c) && c != '\x1b' || value.Length >= 4096)
+                if (!escape && c == '\x1b') escape = true;
+                else if (escape || char.IsControl(c) || value.Length >= MaxLength)
                 {
-                    if (escape ? c == '\\' : c == '\a') current = Decode(value.ToString());
+                    if (escape ? c == '\\' : c == '\a')
+                    {
+                        // iTerm's CurrentDir is a literal path, not a URL.
+                        var path = report == Osc7 ? DecodeFileUri(value.ToString()) : value.ToString();
+                        if (path != null && SafePath(path)) current = path;
+                    }
+                    else if (escape && c == ']') fileMatch = dirMatch = 2; // new ESC ] sequence
                     value.Clear();
-                    matched = 0;
+                    report = null;
                     escape = false;
                 }
-                else if (c == '\x1b') escape = true;
                 else value.Append(c);
             }
         }
     }
 
-    private static string? Decode(string text)
+    private static int Match(string prefix, int index, char c) =>
+        c == prefix[index] ? index + 1 : c == '\x1b' ? 1 : 0;
+
+    private static string? DecodeFileUri(string text)
     {
-        int start = text.IndexOf('/');
-        if (start < 0 || text[..start].Any(c => !char.IsAsciiLetterOrDigit(c) && !"._-:[]".Contains(c)))
+        const string scheme = "file://";
+        if (!text.StartsWith(scheme, StringComparison.Ordinal)) return null;
+        int start = text.IndexOf('/', scheme.Length);
+        if (start < 0 || text[scheme.Length..start].Any(c => !char.IsAsciiLetterOrDigit(c) && !"._-:[]".Contains(c)))
             return null;
-        string path = Uri.UnescapeDataString(text[start..]);
-        if (path.StartsWith("//") || path.Contains('\\') || path.Any(c => char.IsControl(c)
-            || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
-            || path.Split('/').Any(p => p == ".." || p != p.Trim())) return null;
-        return path;
+        var raw = text[start..];
+        if (raw.Contains('?') || raw.Contains('#') || raw.Contains("%2f", StringComparison.OrdinalIgnoreCase)) return null;
+        for (int i = 0; i < raw.Length; i++)
+            if (raw[i] == '%' && !HasEscape(raw, i)) return null;
+        return Uri.UnescapeDataString(raw);
+    }
+
+    private static bool HasEscape(string path, int index) => index + 2 < path.Length &&
+        char.IsAsciiHexDigit(path[index + 1]) && char.IsAsciiHexDigit(path[index + 2]);
+
+    private static bool SafePath(string path)
+    {
+        if (!path.StartsWith('/') || path.Length > MaxLength || path.Contains("//") || path.Contains('\\'))
+            return false;
+        foreach (var rune in path.EnumerateRunes())
+            if (rune == Rune.ReplacementChar || Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control
+                or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                return false;
+        // Reject remaining encoded bytes (invalid UTF-8 or ambiguous double encoding).
+        for (int i = 0; i < path.Length; i++)
+            if (path[i] == '%' && HasEscape(path, i)) return false;
+        return !path.Split('/').Any(part => part is "." or ".." || part != part.Trim());
     }
 }

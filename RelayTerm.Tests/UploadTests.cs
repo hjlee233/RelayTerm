@@ -43,6 +43,39 @@ internal static partial class Program
         }
         directory.Observe("\x1b]7;file:///" + new string('a', 5000) + "\a\x1b]7;file:///ok\a");
         Check(directory.Current == "/ok", "Recovery after oversized OSC 7.");
+        directory.Observe("\x1b]0;/untrusted-title\a\x1b]1337;RemoteHost=user@other\a");
+        Check(directory.Current == "/ok", "Unrelated OSC updated the directory.");
+        foreach (char c in "\x1b]1337;CurrentDir=/작업 폴더/📁/100%\x1b\\")
+            directory.Observe(c.ToString());
+        Check(directory.Current == "/작업 폴더/📁/100%", "Split literal OSC 1337 path.");
+        directory.Observe("\x1b]1337;CurrentDir=/unfinished");
+        Check(directory.Current == null, "Incomplete path retained a stale destination.");
+        directory.Observe("\x1b]7;file:///new\a");
+        Check(directory.Current == "/new", "Recovery after missing terminator.");
+
+        var settings = new SftpSettings { PreferCurrent = true, Folder = "~/uploads" };
+        Check(RemoteDirectory.Resolve(settings, directory.Current) == "/new" &&
+              RemoteDirectory.Resolve(settings, null) == "~/uploads", "Reported path takes precedence.");
+        settings = new SftpSettings { PreferCurrent = false, Folder = "default" };
+        Check(RemoteDirectory.Resolve(settings, "/new") == "default", "Directory preference ignored.");
+        settings = new SftpSettings { PreferCurrent = true, Folder = "" };
+        Check(RemoteDirectory.Resolve(settings, null) == "~", "Missing default must resolve to SFTP home.");
+        foreach (var invalid in new[] { "relative", "//share", "/foo/../out", "/foo\\bar", "/bad\npath",
+                     "/foo\u2028bar", "/bad\u202e", "/%2e%2e/pass", "/foo/ trailing", "/" + new string('x', 5000) })
+        {
+            directory.Observe("\x1b]7;file:///valid\a\x1b]1337;CurrentDir=" + invalid + "\a");
+            Check(directory.Current == null && RemoteDirectory.Resolve(settings, invalid) == "~",
+                "Unsafe directory reached automatic upload.");
+        }
+        foreach (string invalid in new[] { "https://host/dir", "file:///foo%00", "file:///bad%FF",
+                     "file:///bad%2", "file:///foo/%252e%252e/out", "file:///path?query", "file:///foo%5cbar",
+                     "file:///one%2Ftwo" })
+        {
+            directory.Observe("\x1b]1337;CurrentDir=/valid\a\x1b]7;" + invalid + "\a");
+            Check(directory.Current == null, "Invalid OSC 7 value reused a prior directory.");
+        }
+        directory.Observe("\x1b]1337;CurrentDir=/D:/작업\a");
+        Check(directory.Current == "/D:/작업", "Windows OpenSSH absolute path rejected.");
     }
 
     private static void UploadTree()
