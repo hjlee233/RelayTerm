@@ -21,6 +21,7 @@ public sealed class TerminalPane : Border, IDisposable
     internal Func<CancellationToken, Task<string?>>? DirectoryProbe { get; set; }
     internal Func<bool>? CanDropFiles { get; set; }
     private readonly TerminalFileDrop fileDrop;
+    private readonly TerminalWheel wheel = new();
     private readonly SessionPty pty = new();
     private TerminalControl? view;
     private TerminalContainer? container;
@@ -189,10 +190,11 @@ public sealed class TerminalPane : Border, IDisposable
         container = null;
     }
 
-    // OSC parsing runs on the connection's output thread. Never buffer terminal text here.
+    // VT parsing runs on the connection's output thread. Never buffer terminal text here.
     private void ObserveOutput(object? sender, TerminalOutputEventArgs e)
     {
         if (disposed || string.IsNullOrEmpty(e.Data)) return;
+        wheel.Observe(e.Data);
         try { OutputObserved?.Invoke(e.Data); }
         catch (Exception) { /* A failed observer must not interrupt the terminal read loop. */ }
     }
@@ -253,6 +255,46 @@ public sealed class TerminalPane : Border, IDisposable
         if (disposed) return;
         focusRequested = view?.IsLoaded != true;
         if (!focusRequested && IsVisible) view!.Focus();
+    }
+
+    internal bool TryWheelAt(Point screen, int delta)
+    {
+        if (container is not { IsVisible: true, IsLoaded: true } host || !IsRunning ||
+            PresentationSource.FromVisual(host) == null) return false;
+        var point = host.PointFromScreen(screen);
+        return TryWheel(host, point, delta);
+    }
+
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        // Fallback for WPF-routed input. A message handled in the thread
+        // filter is never dispatched here. Leave the adjacent scrollbar alone.
+        if (!e.Handled && Keyboard.Modifiers == ModifierKeys.None && IsRunning &&
+            container is { IsVisible: true } host)
+        {
+            var position = e.OriginalSource == this
+                ? new Point(host.ActualWidth / 2, host.ActualHeight / 2) : e.GetPosition(host);
+            if (TryWheel(host, position, e.Delta)) e.Handled = true;
+        }
+        base.OnPreviewMouseWheel(e);
+    }
+
+    private bool TryWheel(TerminalContainer host, Point p, int delta)
+    {
+        if (p.X < 0 || p.Y < 0 || p.X >= host.ActualWidth || p.Y >= host.ActualHeight ||
+            view is not { Columns: > 0, Rows: > 0 }) return false;
+        int column = 1 + (int)(p.X * view.Columns / host.ActualWidth);
+        int row = 1 + (int)(p.Y * view.Rows / host.ActualHeight);
+        var dpi = VisualTreeHelper.GetDpi(host);
+        string? data = wheel.Scroll(delta, column, row, ssh == null,
+            1 + (int)(p.X * dpi.DpiScaleX), 1 + (int)(p.Y * dpi.DpiScaleY));
+        if (data == null) return false;
+        if (data.Length > 0)
+        {
+            ITerminalConnection connection = ssh != null ? ssh : pty;
+            connection.WriteInput(data);
+        }
+        return true;
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)

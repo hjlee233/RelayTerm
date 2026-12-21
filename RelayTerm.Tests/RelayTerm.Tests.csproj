@@ -20,6 +20,7 @@
     <Compile Include="../RelayTerm/MatrixText.cs" Link="MatrixText.cs" />
     <Compile Include="../RelayTerm/LinuxDirectoryProbe.cs" Link="LinuxDirectoryProbe.cs" />
     <Compile Include="../RelayTerm/UploadLookup.cs" Link="UploadLookup.cs" />
+    <Compile Include="../RelayTerm/TerminalWheel.cs" Link="TerminalWheel.cs" />
     <Compile Include="../RelayTerm/RemoteDirectory.cs" Link="RemoteDirectory.cs" />
     <Compile Include="../RelayTerm/UploadTransfer.cs" Link="UploadTransfer.cs" />
   </ItemGroup>

@@ -615,6 +615,7 @@ internal static partial class TabTests
         var four = Find<RadioButton>("FourMode");
         four.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
         Check(Panes.Count(p => p.IsVisible) == 3, "split layout");
+        await CheckTerminalWheel();
         await CheckSplitUpload();
         CloseByMenu(1, "왼쪽");
         Check(Panes.Length == 2 && Panes.All(p => p.IsVisible), "split after close");

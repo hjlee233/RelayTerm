@@ -23,10 +23,10 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Loaded += (_, _) =>
         {
-            ComponentDispatcher.ThreadFilterMessage += TerminalKey;
+            ComponentDispatcher.ThreadFilterMessage += TerminalMessage;
             Reload();
         };
-        Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= TerminalKey;
+        Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= TerminalMessage;
         Deactivated += (_, _) => CancelTabDrag();
         SizeChanged += (_, _) =>
         {
@@ -145,11 +145,35 @@ public partial class MainWindow : Window
         if (Shortcut(sender, e, key)) e.Handled = true;
     }
 
+    // Intercept wheel input before the native TerminalContainer consumes it
+    // as scrollback. WM_MOUSEWHEEL targets focus, which may be another split.
+    private bool RouteWheel(MSG message)
+    {
+        long keys = message.wParam.ToInt64();
+        const int shiftOrControl = 0x0004 | 0x0008;
+        if ((keys & shiftOrControl) != 0 || Keyboard.Modifiers != ModifierKeys.None) return false;
+        if (!visible.Any(tab => tab.Terminal.OwnsWindow(message.hwnd)) &&
+            HwndSource.FromHwnd(message.hwnd)?.RootVisual != this) return false;
+
+        long point = message.lParam.ToInt64();
+        var screen = new Point(unchecked((short)point), unchecked((short)(point >> 16)));
+        int delta = unchecked((short)(keys >> 16));
+        foreach (var tab in visible)
+            if (tab.Terminal.TryWheelAt(screen, delta)) return true;
+        return false;
+    }
+
     // Native terminal windows do not route all key presses through PreviewKeyDown.
-    private void TerminalKey(ref MSG msg, ref bool handled)
+    private void TerminalMessage(ref MSG msg, ref bool handled)
     {
         const int keyDown = 0x0100, keyUp = 0x0101, systemKeyDown = 0x0104;
-        if (handled || msg.message is not (keyDown or keyUp or systemKeyDown) || !IsEnabled ||
+        if (handled || !IsEnabled) return;
+        if (msg.message == 0x020A) // WM_MOUSEWHEEL
+        {
+            handled = RouteWheel(msg);
+            return;
+        }
+        if (msg.message is not (keyDown or keyUp or systemKeyDown) ||
             active?.Terminal is not { } pane || !pane.OwnsWindow(msg.hwnd)) return;
         var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
         if (msg.message == keyUp)

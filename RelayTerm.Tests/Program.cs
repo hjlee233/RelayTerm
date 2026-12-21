@@ -21,6 +21,7 @@ internal static partial class Program
             MatrixDefaultsAndDigits, MatrixImportAndReset, MatrixInvalidInput,
             OscDirectory, LinuxDirectory, DirectoryPriority, DirectoryTimeout, DirectoryRevalidation, DetectedDestination, IntegratedKeyProfile,
             UploadTree, UploadInvalidSelection, UploadDestinations, UploadConflicts, UploadRollback,
+            WheelScreenModes, WheelMouseReports, WheelPrecision, WheelControlStrings, WheelConPty,
             RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters
         ];
         var failures = 0;
