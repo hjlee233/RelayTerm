@@ -22,6 +22,7 @@ internal static partial class Program
             OscDirectory, LinuxDirectory, DirectoryPriority, DirectoryTimeout, DirectoryRevalidation, DetectedDestination, IntegratedKeyProfile,
             UploadTree, UploadInvalidSelection, UploadDestinations, UploadConflicts, UploadRollback,
             WheelScreenModes, WheelMouseReports, WheelPrecision, WheelControlStrings, WheelConPty,
+            SearchOutput, SearchLimits, SearchMatches, InputSettingsBindings, InputSettingsPersistence, TabCycle, TabReject,
             RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters
         ];
         var failures = 0;

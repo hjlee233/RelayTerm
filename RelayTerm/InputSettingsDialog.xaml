@@ -1,0 +1,72 @@
+<Window x:Class="RelayTerm.InputSettingsDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="입력 설정" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="570" Height="525" MinWidth="455" MinHeight="370"
+        Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" UseLayoutRounding="True"
+        PreviewKeyDown="CaptureKey">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="DialogStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Section" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Teal}"/>
+        <Setter Property="Margin" Value="0,2,0,12"/>
+      </Style>
+      <Style x:Key="Hint" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Mute}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="19"/>
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Padding="20,13" Background="{DynamicResource Panel}"
+            BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}">
+      <StackPanel>
+        <TextBlock x:Name="Error" Foreground="{DynamicResource Danger}" TextWrapping="Wrap"
+                   Margin="0,0,0,10" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+        <DockPanel>
+          <Button DockPanel.Dock="Left" Content="기본값 복원" Click="Restore"
+                  ToolTip="마우스, 자동완성 및 모든 단축키를 기본값으로 돌립니다. 저장을 눌러야 적용됩니다."/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="Save" Style="{StaticResource Accent}" Content="저장" Click="Accept"
+                    MinWidth="80" Margin="0,0,8,0" IsDefault="True"/>
+            <Button IsCancel="True" Content="취소" MinWidth="72"/>
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <TabControl Margin="20,12,20,14" Style="{StaticResource SettingsTabsStyle}">
+      <TabItem Header="마우스 및 자동완성">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="2,0,9,0">
+            <TextBlock Text="마우스" Style="{StaticResource Section}"/>
+            <CheckBox x:Name="CopyOnSelect" Content="텍스트를 선택하면 자동으로 복사" Margin="0,0,0,12"/>
+            <CheckBox x:Name="RightPaste" Content="선택한 내용이 없을 때 우클릭으로 붙여넣기" Margin="0,0,0,12"/>
+            <CheckBox x:Name="MiddlePaste" Content="마우스 가운데 버튼으로 붙여넣기"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="24,8,0,0"
+                       Text="여러 줄이나 제어 문자를 붙여넣을 때는 전송 전에 확인합니다."/>
+            <Border Height="1" Background="{DynamicResource Line}" Margin="0,20"/>
+            <TextBlock Text="자동완성" Style="{StaticResource Section}"/>
+            <CheckBox x:Name="CycleTab" Content="SSH에서 Tab 후보 순환 보조"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="24,8,0,0"
+                       Text="셸이 표시한 경로 후보를 순환합니다. 셸 자체의 순환 기능은 편집 메뉴에서 설정할 수 있습니다."/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="단축키">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,10"
+                     Text="변경할 단축키를 클릭한 뒤 Ctrl 또는 Alt를 포함한 조합을 누르세요. Esc를 누르면 변경을 취소합니다."/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Rows" Margin="0,0,7,0"/>
+          </ScrollViewer>
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

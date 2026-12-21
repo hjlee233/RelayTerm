@@ -55,6 +55,18 @@ internal static partial class TabTests
         }
 
         Check(!Native(target, target, 8) && !Routed(target), "normal screen keeps native and WPF scrollback");
+        var saved = new byte[256];
+        if (!GetKeyboardState(saved)) throw new InvalidOperationException();
+        var ctrl = new byte[256];
+        ctrl[0x11] = ctrl[0xa2] = 0x80;
+        int Font(TerminalPane p) => (int)typeof(TerminalPane).GetProperty("TerminalFontSize", Flags).GetValue(p);
+        try
+        {
+            if (!SetKeyboardState(ctrl)) throw new InvalidOperationException();
+            Check(Native(current, target, 120, 8) && Font(target) == 13 && Font(current) == 12 &&
+                  Native(current, target, -120, 8) && Font(target) == 12, "Ctrl+wheel zooms only the hovered split");
+        }
+        finally { SetKeyboardState(saved); }
         try
         {
             Alternate(target, true);

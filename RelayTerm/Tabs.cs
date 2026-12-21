@@ -208,6 +208,8 @@ public partial class MainWindow
         t.Header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { t.Dot, t.Label, close } };
         EnableTabDrag(t);
         EnableUploads(t);
+        t.Terminal.InputOptions = inputOptions;
+        t.Terminal.IsSsh = t.Profile.Kind == ShellKind.Ssh;
         t.Terminal.ClipboardRequested += selection =>
         {
             if (IsEnabled && active == t && visible.Contains(t))
@@ -290,6 +292,8 @@ public partial class MainWindow
     private void UpdateUi()
     {
         Welcome.Visibility = WelcomeLabel.Visibility = LandingArtwork.Visibility = Shown(tabs.Count == 0);
+        KeySearch.IsEnabled = KeyZoomIn.IsEnabled = KeyZoomOut.IsEnabled = KeyZoomReset.IsEnabled = active != null;
+        CycleShellMenu.IsEnabled = active?.Terminal is { IsSsh: true, IsRunning: true };
         UploadMenu.IsEnabled = active != null && CanUpload(active);
         Summary.Text = $"실행 중 {tabs.Count(t => t.Terminal.IsRunning)}   /   열린 탭 {tabs.Count}";
         LayoutLabel.Text = $"표시 {visible.Count}   ·   전체 {tabs.Count}     |     UTF-8";

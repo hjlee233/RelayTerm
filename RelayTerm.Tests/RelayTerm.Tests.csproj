@@ -21,6 +21,9 @@
     <Compile Include="../RelayTerm/LinuxDirectoryProbe.cs" Link="LinuxDirectoryProbe.cs" />
     <Compile Include="../RelayTerm/UploadLookup.cs" Link="UploadLookup.cs" />
     <Compile Include="../RelayTerm/TerminalWheel.cs" Link="TerminalWheel.cs" />
+    <Compile Include="../RelayTerm/InputSettings.cs" Link="InputSettings.cs" />
+    <Compile Include="../RelayTerm/TerminalSearchBuffer.cs" Link="TerminalSearchBuffer.cs" />
+    <Compile Include="../RelayTerm/TabCandidates.cs" Link="TabCandidates.cs" />
     <Compile Include="../RelayTerm/RemoteDirectory.cs" Link="RemoteDirectory.cs" />
     <Compile Include="../RelayTerm/UploadTransfer.cs" Link="UploadTransfer.cs" />
   </ItemGroup>

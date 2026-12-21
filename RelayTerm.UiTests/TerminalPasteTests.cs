@@ -42,6 +42,7 @@ internal static partial class TabTests
         var write = typeof(MainWindow).GetField("writeClipboard", Flags);
         var oldRead = read.GetValue(window);
         var oldWrite = write.GetValue(window);
+        var originalOptions = Field(window, "inputOptions");
         var oldConnection = (ITerminalConnection)pty;
         var observed = new StringBuilder();
         void Observe(object sender, TerminalOutputEventArgs e) { lock (observed) observed.Append(e.Data); }
@@ -126,9 +127,27 @@ internal static partial class TabTests
                     finally { box.IsReadOnly = wasReadOnly; }
                 }
             });
+            var custom = Activator.CreateInstance(originalOptions.GetType());
+            void Option(string name, bool value) => custom.GetType().GetProperty(name).SetValue(custom, value);
+            Option("CopyOnSelect", true);
+            Option("MiddlePaste", true);
+            Option("RightPaste", false);
+            Call("ApplyInputSettings", custom);
+            RightClick();
+            Check(reads == 4, "disabled right paste leaves clipboard alone");
+            SendMessageW(host.Handle, 0x0207, 16, 0x60006);
+            SendMessageW(host.Handle, 0x0208, 0, 0x60006);
+            Check(reads == 5, "middle button uses configured paste path");
+            copied = null;
+            SendMessageW(host.Handle, 0x0201, 1, 0x60002);
+            SendMessageW(host.Handle, 0x0200, 1, 0x6004A);
+            SendMessageW(host.Handle, 0x0202, 0, 0x6004A);
+            await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            Check(!string.IsNullOrEmpty(copied) && reads == 5, "selection automatically copies when enabled");
         }
         finally
         {
+            Call("ApplyInputSettings", originalOptions);
             pty.TerminalOutput -= Observe;
             read.SetValue(window, oldRead);
             write.SetValue(window, oldWrite);

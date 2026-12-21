@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         ThemeManager.Apply(ThemeManager.Load(store.FilePath));
         InitializeComponent();
         MarkTheme();
+        ApplyInputSettings(InputSettings.Load(store.FilePath));
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Loaded += (_, _) =>
@@ -142,13 +143,17 @@ public partial class MainWindow : Window
     private void HandleKeys(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.C or Key.V)
+        var action = inputOptions.Match(key, Keyboard.Modifiers);
+        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase &&
+            Keyboard.Modifiers == ModifierKeys.Control && key is Key.C or Key.X or Key.V or Key.A or Key.Z or Key.Y)
+            return; // A reassigned terminal shortcut must not steal standard text editing.
+        if (action is InputAction.Copy or InputAction.Paste)
         {
             // WPF text fields must never send clipboard data to a session.
             if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase box)
             {
                 e.Handled = true;
-                if (key == Key.C) box.Copy();
+                if (action == InputAction.Copy) box.Copy();
                 else if (!box.IsReadOnly) box.Paste();
                 return;
             }
@@ -173,7 +178,8 @@ public partial class MainWindow : Window
     {
         long keys = message.wParam.ToInt64();
         const int shiftOrControl = 0x0004 | 0x0008;
-        if ((keys & shiftOrControl) != 0 || Keyboard.Modifiers != ModifierKeys.None) return false;
+        bool zoom = (keys & shiftOrControl) == 8 && Keyboard.Modifiers == ModifierKeys.Control;
+        if (!zoom && ((keys & shiftOrControl) != 0 || Keyboard.Modifiers != ModifierKeys.None)) return false;
         if (!visible.Any(tab => tab.Terminal.OwnsWindow(message.hwnd)) &&
             HwndSource.FromHwnd(message.hwnd)?.RootVisual != this) return false;
 
@@ -181,7 +187,7 @@ public partial class MainWindow : Window
         var screen = new Point(unchecked((short)point), unchecked((short)(point >> 16)));
         int delta = unchecked((short)(keys >> 16));
         foreach (var tab in visible)
-            if (tab.Terminal.TryWheelAt(screen, delta)) return true;
+            if (tab.Terminal.TryWheelAt(screen, delta, zoom)) return true;
         return false;
     }
 
@@ -201,6 +207,8 @@ public partial class MainWindow : Window
         if (msg.message is not (keyDown or keyUp or systemKeyDown or systemKeyUp) ||
             active?.Terminal is not { } pane || !pane.OwnsWindow(msg.hwnd)) return;
         var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
+        if (msg.message is keyDown or systemKeyDown && key is not (Key.Tab or Key.LeftShift or Key.RightShift))
+            pane.CancelCompletion();
         if ((key == Key.F10 || key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None) && pane.IsRunning)
         {
             // Bypass WPF command focus (F6) and menu navigation (F10).
@@ -222,25 +230,29 @@ public partial class MainWindow : Window
             handled = true;
             return;
         }
-        if (!(key == Key.Escape && tabDrag != null) && Keyboard.Modifiers == ModifierKeys.None) return;
+        if (Keyboard.Modifiers == ModifierKeys.None && !(key == Key.Escape && tabDrag != null)) return;
         handled = Shortcut(this, new RoutedEventArgs(), key);
     }
 
     private bool Shortcut(object sender, RoutedEventArgs e, Key key)
     {
         if (key == Key.Escape && tabDrag != null) { CancelTabDrag(); return true; }
-        const ModifierKeys shiftCtrl = ModifierKeys.Control | ModifierKeys.Shift;
-        switch (Keyboard.Modifiers, key)
+        if (key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None) { FocusCommands(sender, e); return true; }
+        switch (inputOptions.Match(key, Keyboard.Modifiers))
         {
-            case (ModifierKeys.Alt, Key.R): QuickFocus(sender, e); break;
-            case (shiftCtrl, Key.B): ToggleTree(sender, e); break;
-            case (shiftCtrl, Key.T): Power(sender, e); break;
-            case (shiftCtrl, Key.W): CloseActive(sender, e); break;
-            case (shiftCtrl, Key.C): CopySelection(sender, e); break;
-            case (shiftCtrl, Key.V): Paste(sender, e); break;
-            case (ModifierKeys.Control, Key.Tab): NextTab(sender, e); break;
-            case (shiftCtrl, Key.Tab): PreviousTab(sender, e); break;
-            case (ModifierKeys.None or ModifierKeys.Control, Key.F6): FocusCommands(sender, e); break;
+            case InputAction.QuickConnect: QuickFocus(sender, e); break;
+            case InputAction.ToggleTree: ToggleTree(sender, e); break;
+            case InputAction.PowerShell: Power(sender, e); break;
+            case InputAction.CloseTab: CloseActive(sender, e); break;
+            case InputAction.Copy: CopySelection(sender, e); break;
+            case InputAction.Paste: Paste(sender, e); break;
+            case InputAction.NextTab: NextTab(sender, e); break;
+            case InputAction.PreviousTab: PreviousTab(sender, e); break;
+            case InputAction.FocusCommands: FocusCommands(sender, e); break;
+            case InputAction.Search: FindOutput(sender, e); break;
+            case InputAction.ZoomIn: ZoomIn(sender, e); break;
+            case InputAction.ZoomOut: ZoomOut(sender, e); break;
+            case InputAction.ZoomReset: ZoomReset(sender, e); break;
             default: return false;
         }
         return true;
@@ -260,5 +272,5 @@ public partial class MainWindow : Window
             "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
             "현재 세션은 강조된 탭, 보이는 세션은 분할 화면에 표시된 탭, 모든 세션은 숨겨진 탭까지 포함합니다. 로컬 셸도 대상입니다.\n\n" +
             "실행 중 표시는 셸 또는 SSH 프로세스 상태입니다. 로그인 완료 여부는 터미널에서 확인하세요. 비밀번호는 하단 입력창에 넣지 마세요.\n\n" +
-            "Tab  셸 자동완성      Alt+R  빠른 연결      Ctrl+F6  명령 입력      Ctrl+Tab  탭 전환");
+            "편집 메뉴에서 터미널 출력 검색과 키보드 및 마우스 설정을 이용하세요. Ctrl+휠로 글꼴 크기를 조절합니다.");
 }

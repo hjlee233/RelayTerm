@@ -29,23 +29,31 @@
     </StackPanel>
     <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource TitleInk}" FontSize="13">
      <MenuItem Header="파일(_F)">
-      <MenuItem Header="SSH 빠른 연결" Click="QuickFocus" InputGestureText="Alt+R"/>
-      <MenuItem Header="새 PowerShell" Click="Power" InputGestureText="Ctrl+Shift+T"/>
+      <MenuItem Header="SSH 빠른 연결" Click="QuickFocus" x:Name="KeyQuickConnect"/>
+      <MenuItem Header="새 PowerShell" Click="Power" x:Name="KeyPowerShell"/>
       <MenuItem Header="새 명령 프롬프트" Click="Cmd"/>
       <MenuItem x:Name="UploadMenu" Header="파일 업로드…" Click="PickUpload" IsEnabled="False"/>
-      <Separator/><MenuItem Header="탭 닫기" Click="CloseActive" InputGestureText="Ctrl+Shift+W"/>
+      <Separator/><MenuItem Header="탭 닫기" Click="CloseActive" x:Name="KeyCloseTab"/>
       <MenuItem Header="종료" Click="Quit"/>
      </MenuItem>
      <MenuItem Header="편집(_E)">
-      <MenuItem Header="터미널 선택 복사" Click="CopySelection" InputGestureText="Ctrl+Shift+C"/>
-      <MenuItem Header="터미널에 붙여넣기" Click="Paste" InputGestureText="Ctrl+Shift+V"/>
+      <MenuItem Header="터미널 선택 복사" Click="CopySelection" x:Name="KeyCopy"/>
+      <MenuItem Header="터미널에 붙여넣기" Click="Paste" x:Name="KeyPaste"/>
+      <MenuItem x:Name="KeySearch" Header="터미널 출력 검색…" Click="FindOutput"/>
       <MenuItem Header="터미널 화면 지우기" Click="ClearTerminal"/>
-      <Separator/><MenuItem Header="명령 입력으로 이동" Click="FocusCommands" InputGestureText="Ctrl+F6"/>
+      <Separator/><MenuItem Header="명령 입력으로 이동" Click="FocusCommands" x:Name="KeyFocusCommands"/>
+      <Separator/>
+      <MenuItem x:Name="CycleShellMenu" Header="현재 셸에서 Tab 순환 설정…" Click="SetupCompletion"/>
+      <MenuItem Header="키보드 및 마우스 설정…" Click="EditInputSettings"/>
      </MenuItem>
      <MenuItem Header="보기(_V)">
-      <MenuItem Header="세션 목록" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree" InputGestureText="Ctrl+Shift+B"/>
+      <MenuItem Header="세션 목록" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree"/>
       <MenuItem Header="명령 창" x:Name="ShowCommands" IsCheckable="True" IsChecked="True" Click="ToggleCommands"/>
       <MenuItem Header="세션 새로 고침" Click="RefreshSessions"/>
+      <Separator/>
+      <MenuItem x:Name="KeyZoomIn" Header="글꼴 확대" Click="ZoomIn"/>
+      <MenuItem x:Name="KeyZoomOut" Header="글꼴 축소" Click="ZoomOut"/>
+      <MenuItem x:Name="KeyZoomReset" Header="기본 글꼴 크기" Click="ZoomReset"/>
       <Separator/>
       <MenuItem Header="테마(_T)" x:Name="ThemeMenu">
        <MenuItem Header="솔루션 UI (기본)" x:Name="ThemeEnterprise" Tag="Enterprise" IsCheckable="True" Click="ChooseTheme"/>
@@ -75,8 +83,8 @@
       <MenuItem Header="RelayTerm 설정 정보" Click="ShowImport"/>
      </MenuItem>
      <MenuItem Header="창(_W)">
-      <MenuItem Header="다음 탭" Click="NextTab" InputGestureText="Ctrl+Tab"/>
-      <MenuItem Header="이전 탭" Click="PreviousTab" InputGestureText="Ctrl+Shift+Tab"/>
+      <MenuItem Header="다음 탭" Click="NextTab" x:Name="KeyNextTab"/>
+      <MenuItem Header="이전 탭" Click="PreviousTab" x:Name="KeyPreviousTab"/>
       <Separator/><MenuItem Header="단일 화면" Click="LayoutClick" Tag="1"/>
       <MenuItem Header="2분할" Click="LayoutClick" Tag="2"/>
       <MenuItem Header="4분할" Click="LayoutClick" Tag="4"/>
@@ -87,9 +95,9 @@
   </Border>
   <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="10,8">
    <DockPanel>
-    <Button Style="{StaticResource Small}" FontSize="17" Content="&#xE700;" Click="ToggleTree" ToolTip="세션 목록 열기 / 닫기 (Ctrl+Shift+B)" Margin="0,0,10,0"/>
+    <Button Style="{StaticResource Small}" FontSize="17" Content="&#xE700;" Click="ToggleTree" x:Name="TreeToggleButton" Margin="0,0,10,0"/>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0,0,0">
-      <Button Click="Power" ToolTip="새 PowerShell (Ctrl+Shift+T)">
+      <Button Click="Power" x:Name="PowerButton">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE756;" Foreground="{DynamicResource Link}" Margin="0,0,7,0"/><TextBlock Text="PowerShell"/></StackPanel>
       </Button>
       <Button Click="Cmd"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE756;" Margin="0,0,7,0"/><TextBlock Text="CMD"/></StackPanel></Button>
@@ -109,7 +117,7 @@
        <DockPanel>
         <TextBlock Text="SSH" FontWeight="SemiBold" Foreground="{DynamicResource Teal}" Margin="0,0,11,0"/>
         <Border Width="1" Background="{DynamicResource Line}" Margin="0,7,9,7"/>
-        <TextBlock DockPanel.Dock="Right" Text="Alt+R" Foreground="{DynamicResource Mute}" FontSize="11"/>
+        <TextBlock DockPanel.Dock="Right" x:Name="QuickHint" Foreground="{DynamicResource Mute}" FontSize="11"/>
         <Grid>
          <TextBlock x:Name="AddressHint" Text="사용자@호스트:포트" Foreground="{DynamicResource Mute}" Margin="3,0" IsHitTestVisible="False"/>
          <TextBox x:Name="Address" KeyDown="AddressKey" TextChanged="AddressChanged" AutomationProperties.Name="SSH 빠른 연결"/>
@@ -166,7 +174,7 @@
    <Grid Grid.Column="2" Background="{DynamicResource TerminalBackground}" ClipToBounds="True">
     <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition/></Grid.RowDefinitions>
     <DockPanel Background="{DynamicResource TabStrip}">
-     <Button DockPanel.Dock="Right" Click="QuickFocus" Style="{StaticResource Small}" Content="&#xE710;" Margin="6,4" Width="32" Foreground="{DynamicResource TabInk}" ToolTip="새 SSH 연결 (Alt+R)"/>
+     <Button DockPanel.Dock="Right" Click="QuickFocus" Style="{StaticResource Small}" Content="&#xE710;" Margin="6,4" Width="32" Foreground="{DynamicResource TabInk}" x:Name="QuickButton"/>
      <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="&#xE76C;" Foreground="{DynamicResource TabInk}" Click="ScrollRight" ToolTip="오른쪽 탭 보기"/>
      <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="&#xE76B;" Foreground="{DynamicResource TabInk}" Click="ScrollLeft" ToolTip="왼쪽 탭 보기"/>
      <Grid>

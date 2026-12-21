@@ -68,6 +68,15 @@ internal static partial class TabTests
                 Check(Field(window, "active") == active && Keyboard.FocusedElement == focused,
                     "native Tab completes once without moving focus");
 
+                pane.Send("echo RT^_CYCLE RTCOMP");
+                NativeTab(0x0100);
+                NativeTab(0x0101);
+                NativeTab(0x0100);
+                NativeTab(0x0101);
+                pane.Send("\r");
+                await Expect("RT_CYCLE RTCOMP_B.txt");
+                Check(Keyboard.FocusedElement == focused, "second Tab cycles to next local CMD candidate");
+
                 pane.Send("echo RT^_WPF RTCOMP");
                 var routed = RoutedTab();
                 pane.RaiseEvent(routed);

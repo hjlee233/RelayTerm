@@ -18,6 +18,11 @@ internal sealed class TerminalWheel
         get { lock (gate) return tracking != 0; }
     }
 
+    internal bool Alternate
+    {
+        get { lock (gate) return alternate; }
+    }
+
     // Both VT connections and ConPTY advertise bracketed paste via DECSET 2004.
     // Keep large clipboard operations outside the terminal reader's lock.
     internal string FormatPaste(string text)

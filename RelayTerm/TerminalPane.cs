@@ -9,8 +9,15 @@ using Microsoft.Terminal.Wpf;
 
 namespace RelayTerm;
 
-public sealed class TerminalPane : Border, IDisposable
+public sealed partial class TerminalPane : Border, IDisposable
 {
+    private readonly TerminalSearch history = new();
+    private int zoomRemainder;
+    internal int TerminalFontSize { get; private set; } = 12;
+    internal bool IsFullScreen => wheel.Alternate;
+    internal bool IsSsh { get; set; }
+    internal InputSettings InputOptions { get; set; } = new();
+    internal void ShowSearch(Window owner, string title) => history.Show(owner, title);
     private readonly string commandLine;
     private readonly IntegratedSshConnection? ssh;
     internal event EventHandler? AuthenticationFailed;
@@ -102,6 +109,28 @@ public sealed class TerminalPane : Border, IDisposable
             return IntPtr.Zero;
         }
         if (message == 0x0002) fileDrop.Detach(); // WM_DESTROY
+        if (message is 0x0008 or 0x0201 or 0x0204 or 0x0207) CancelCompletion();
+        if (message is 0x0202 or 0x0207 && IsVisible && IsEnabled && !disposed &&
+            (!wheel.TracksMouse || (wParam.ToInt64() & 4) != 0))
+        {
+            if (message == 0x0202 && InputOptions.CopyOnSelect)
+            {
+                // The renderer finishes selection on left button release.
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (IsVisible && !disposed && SelectedText() is { Length: > 0 } selection)
+                        ClipboardRequested?.Invoke(selection);
+                }, System.Windows.Threading.DispatcherPriority.Input);
+            }
+            if (message == 0x0207 && InputOptions.MiddlePaste)
+            {
+                handled = true;
+                FocusTerminal();
+                Activated?.Invoke(this, EventArgs.Empty);
+                ClipboardRequested?.Invoke("");
+                return IntPtr.Zero;
+            }
+        }
         if (message is 0x0204 or 0x0205 or 0x0206) // WM_RBUTTONDOWN / UP / DBLCLK
         {
             handled = true;
@@ -138,7 +167,8 @@ public sealed class TerminalPane : Border, IDisposable
             Activated?.Invoke(this, EventArgs.Empty);
             if (!wheel.TracksMouse || (keys & 4) != 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
-                ClipboardRequested?.Invoke(SelectedText());
+                var selection = SelectedText();
+                if (selection.Length > 0 || InputOptions.RightPaste) ClipboardRequested?.Invoke(selection);
                 return;
             }
         }
@@ -260,6 +290,8 @@ public sealed class TerminalPane : Border, IDisposable
     {
         if (disposed || string.IsNullOrEmpty(e.Data)) return;
         wheel.Observe(e.Data);
+        history.Observe(e.Data);
+        if (IsSsh) ObserveCompletion(e.Data);
         try { OutputObserved?.Invoke(e.Data); }
         catch (Exception) { /* A failed observer must not interrupt the terminal read loop. */ }
     }
@@ -322,11 +354,34 @@ public sealed class TerminalPane : Border, IDisposable
         if (!focusRequested && IsVisible) view!.Focus();
     }
 
-    internal bool TryWheelAt(Point screen, int delta)
+    internal void Zoom(int change)
     {
-        if (container is not { IsVisible: true, IsLoaded: true } host || !IsRunning ||
+        int size = change == 0 ? 12 : Math.Clamp(TerminalFontSize + change, 8, 36);
+        if (size == TerminalFontSize) return;
+        TerminalFontSize = size;
+        themePending = true;
+        ApplyTheme(requestedTheme);
+    }
+
+    private void ZoomWheel(int delta)
+    {
+        zoomRemainder += delta;
+        int steps = zoomRemainder / 120;
+        zoomRemainder %= 120;
+        if (steps != 0) Zoom(steps);
+    }
+
+    internal bool TryWheelAt(Point screen, int delta, bool zoom)
+    {
+        if (container is not { IsVisible: true, IsLoaded: true } host || (!zoom && !IsRunning) ||
             PresentationSource.FromVisual(host) == null) return false;
         var point = host.PointFromScreen(screen);
+        if (zoom)
+        {
+            if (!new Rect(host.RenderSize).Contains(point)) return false;
+            ZoomWheel(delta);
+            return true;
+        }
         return TryWheel(host, point, delta);
     }
 
@@ -334,6 +389,12 @@ public sealed class TerminalPane : Border, IDisposable
     {
         // Fallback for WPF-routed input. A message handled in the thread
         // filter is never dispatched here. Leave the adjacent scrollbar alone.
+        if (!e.Handled && Keyboard.Modifiers == ModifierKeys.Control && container is { IsVisible: true } zoomHost &&
+            new Rect(zoomHost.RenderSize).Contains(e.GetPosition(zoomHost)))
+        {
+            ZoomWheel(e.Delta);
+            e.Handled = true;
+        }
         if (!e.Handled && Keyboard.Modifiers == ModifierKeys.None && IsRunning &&
             container is { IsVisible: true } host)
         {
@@ -364,6 +425,7 @@ public sealed class TerminalPane : Border, IDisposable
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key is not (Key.Tab or Key.LeftShift or Key.RightShift)) CancelCompletion();
         // Only routed input from this pane can reach this fallback. Text boxes and
         // dialogs outside the terminal keep their own Tab navigation.
         if (!e.Handled && e.Key == Key.Tab && TryTerminalTab(e.KeyboardDevice.Modifiers))
@@ -377,6 +439,8 @@ public sealed class TerminalPane : Border, IDisposable
             return false;
 
         bool reverse = modifiers == ModifierKeys.Shift;
+        if (IsSsh && InputOptions.CycleTab && !IsFullScreen && !wheel.TracksMouse && CycleCompletion(reverse))
+            return true;
         if (ssh != null)
         {
             // SSH.NET takes VT input directly: HT or CSI back-tab.
@@ -401,6 +465,7 @@ public sealed class TerminalPane : Border, IDisposable
 
     public void Send(string input)
     {
+        CancelCompletion();
         if (!IsRunning) throw new InvalidOperationException("실행 중인 세션이 아닙니다.");
         if (ssh != null) ssh.Send(input);
         else
@@ -414,6 +479,8 @@ public sealed class TerminalPane : Border, IDisposable
 
     public void ClearScreen()
     {
+        CancelCompletion();
+        history.Clear();
         if (disposed || view?.IsLoaded != true) return;
         if (ssh != null) ssh.ClearScreen();
         else pty.ClearUITerminal();
@@ -423,6 +490,8 @@ public sealed class TerminalPane : Border, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        CancelCompletion();
+        history.Close();
         DetachContainer();
         ssh?.Dispose();
         if (view != null)
@@ -463,7 +532,7 @@ public sealed class TerminalPane : Border, IDisposable
                 CursorStyle = CursorStyle.SteadyBar,
                 ColorTable = Array.ConvertAll(colors.Ansi, ColorRef)
             };
-            terminal.SetTheme(nativeTheme, "Cascadia Mono", 12, background);
+            terminal.SetTheme(nativeTheme, "Cascadia Mono", (short)TerminalFontSize, background);
             themePending = false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException)

@@ -579,6 +579,8 @@ internal static partial class TabTests
         await CheckTerminalFileDrop(Panes.Single(pane => pane.IsVisible));
         await CheckTerminalTab(Panes.Single(pane => pane.IsVisible));
         await CheckTerminalNavigation(Panes.Single(pane => pane.IsVisible));
+        await CheckTerminalSearch(Panes.Single(pane => pane.IsVisible));
+        await CheckInputSettings(Panes.Single(pane => pane.IsVisible));
         try { await CheckThemes(store, file, profiles.ToArray()); }
         finally { if (!Find<MenuItem>("ThemeEnterprise").IsChecked) ChooseTheme("Enterprise"); }
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();
