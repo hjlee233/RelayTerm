@@ -16,6 +16,7 @@ internal static partial class Program
             FirstRunOnly, SessionAndFolderEdits, InvalidEdits, ImportConflicts, CorruptStore,
             PortableSessionMove, MigratePortableLinks,
             MatrixDefaultsAndDigits, MatrixImportAndReset, MatrixInvalidInput,
+            OscDirectory, UploadTree, UploadInvalidSelection, UploadDestinations, UploadConflicts, UploadRollback,
             RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters
         ];
         var failures = 0;

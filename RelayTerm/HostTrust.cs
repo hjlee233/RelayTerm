@@ -4,7 +4,7 @@ using System.Text;
 
 namespace RelayTerm;
 
-// Direct password connections keep their own host keys, separate from OpenSSH.
+// Direct password and SFTP connections keep their own host keys, separate from OpenSSH.
 internal static class HostTrust
 {
     public static bool Verify(Profile p, string algorithm, string fingerprint, Func<string,bool> confirm, string? root = null)
@@ -23,7 +23,7 @@ internal static class HostTrust
             return true;
         }
         if (File.ReadAllText(path) != fingerprint)
-            throw new InvalidOperationException($"서버 호스트 키가 변경되어 비밀번호를 전송하지 않았습니다.\n\n{address}\n{fingerprint}\n\n서버 관리자를 통해 변경을 확인하세요.\n저장된 지문 파일\n{path}");
+            throw new InvalidOperationException($"서버 호스트 키가 변경되어 인증을 중단했습니다.\n\n{address}\n{fingerprint}\n\n서버 관리자를 통해 변경을 확인하세요.\n저장된 지문 파일\n{path}");
         return true;
     }
 }

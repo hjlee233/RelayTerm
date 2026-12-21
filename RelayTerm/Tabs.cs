@@ -12,6 +12,7 @@ public partial class MainWindow
 {
     private sealed class Tab(int id, Profile profile, TerminalPane terminal)
     {
+        public Func<string?>? CurrentPath { get; set; }
         public int Id { get; } = id;
         public Profile Profile { get; set; } = profile;
         public TerminalPane Terminal { get; } = terminal;
@@ -186,6 +187,7 @@ public partial class MainWindow
         close.Click += (_, _) => CloseTab(t);
         t.Header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { t.Dot, t.Label, close } };
         EnableTabDrag(t);
+        EnableUploads(t);
         t.Header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) CloseTab(t); };
         t.Header.ContextMenu = TabMenu(t);
         var dock = new DockPanel();
@@ -201,6 +203,7 @@ public partial class MainWindow
         t.Terminal.StateChanged += (_, _) =>
         {
             if (!tabs.Contains(t)) return;
+            if (!t.Terminal.IsRunning) uploads.GetValueOrDefault(t)?.EndSession();
             if (!visible.Contains(t)) t.Frame.Visibility = Visibility.Collapsed;
             Status.Text = $"{t.Name}  ·  {t.Terminal.State}";
             UpdateUi();
@@ -259,6 +262,7 @@ public partial class MainWindow
     private void UpdateUi()
     {
         Welcome.Visibility = WelcomeLabel.Visibility = LandingArtwork.Visibility = Shown(tabs.Count == 0);
+        UploadMenu.IsEnabled = active != null && CanUpload(active);
         Summary.Text = $"실행 중 {tabs.Count(t => t.Terminal.IsRunning)}   /   열린 탭 {tabs.Count}";
         LayoutLabel.Text = $"표시 {visible.Count}   ·   전체 {tabs.Count}     |     UTF-8";
         foreach (var t in tabs)
@@ -274,7 +278,7 @@ public partial class MainWindow
                 selected && ThemeManager.Current != UiTheme.Enterprise ? "TabSelectedInk" : "Signal" :
                 t.Terminal.State is "시작 중" or "인증 중" ? "TerminalAccent" : "TerminalError");
             t.Header.ToolTip = $"{t.Name}\n{Description(t.Profile)}  ·  {t.Terminal.State}";
-            t.Frame.BorderBrush = visible.Count > 1 ? (selected ? accent : ThemeBrush("TerminalLine")) : Brushes.Transparent;
+            t.Frame.BorderBrush = t == hoverTarget ? accent : visible.Count > 1 ? (selected ? accent : ThemeBrush("TerminalLine")) : Brushes.Transparent;
             t.Caption.Text = $"{t.Name}   ·   {t.Terminal.State}";
             t.Caption.Foreground = selected ? accent : ThemeBrush("TabInk");
             t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
@@ -325,6 +329,7 @@ public partial class MainWindow
             return item;
         }
 
+        var upload = Item("파일 업로드…", () => PickUpload(anchor));
         Item("탭 복제", () => Open(anchor.Profile));
         Item("다시 연결", () => Restart(anchor));
         menu.Items.Add(new Separator());
@@ -336,6 +341,7 @@ public partial class MainWindow
         menu.Opened += (_, _) =>
         {
             int index = tabs.IndexOf(anchor);
+            upload.IsEnabled = CanUpload(anchor);
             left.IsEnabled = index > 0;
             right.IsEnabled = index >= 0 && index < tabs.Count - 1;
             others.IsEnabled = index >= 0 && tabs.Count > 1;
@@ -372,6 +378,7 @@ public partial class MainWindow
         try
         {
             // The confirmation dialog pumps messages. Only remove the original tab instances.
+            if (targets.Any(t => uploads.GetValueOrDefault(t)?.Busy == true)) prompt += "\n진행 중인 업로드도 취소됩니다.";
             if (prompt != null && !Confirm(prompt)) return;
             var closing = targets.ToHashSet();
             int first = tabs.FindIndex(closing.Contains);
@@ -394,7 +401,11 @@ public partial class MainWindow
             }
             if (failures > 0) Status.Text = $"탭을 닫았지만 세션 {failures}개의 종료 상태를 확인하지 못했습니다.";
         }
-        finally { closingTabs = false; }
+        finally
+        {
+            closingTabs = false;
+            UploadMenu.IsEnabled = active != null && CanUpload(active);
+        }
     }
 
     private int DetachTabs(Tab[] removed)
@@ -405,6 +416,7 @@ public partial class MainWindow
         int failures = 0;
         foreach (var tab in removed)
         {
+            uploads.GetValueOrDefault(tab)?.EndSession();
             Strip.Children.Remove(tab.Header);
             try { tab.Terminal.Dispose(); }
             catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException
@@ -419,11 +431,13 @@ public partial class MainWindow
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (waitingForUploads && uploads.Count == 0) return;
         if (closingTabs) { e.Cancel = true; return; }
         CancelTabDrag();
         closingTabs = true;
         int count = tabs.Count(t => t.Terminal.IsRunning);
-        if (count > 0 && !Confirm($"실행 중인 세션 {count}개를 모두 종료할까요?"))
+        string warning = uploads.Values.Any(d => d.Busy) ? "\n진행 중인 업로드도 취소됩니다." : "";
+        if ((count > 0 || warning.Length > 0) && !Confirm($"실행 중인 세션 {count}개를 모두 종료할까요?" + warning))
         {
             closingTabs = false;
             e.Cancel = true;
@@ -432,5 +446,6 @@ public partial class MainWindow
         var removed = tabs.ToArray();
         tabs.Clear();
         DetachTabs(removed);
+        if (uploads.Count > 0) waitingForUploads = e.Cancel = true;
     }
 }

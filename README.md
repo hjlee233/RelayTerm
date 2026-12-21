@@ -2,7 +2,7 @@
 
 Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 WPF 터미널입니다. 세션을 폴더로 정리하고 최대 네 개의 터미널을 나란히 보면서 선택한 범위에 명령을 보낼 수 있습니다.
 
-[포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/latest) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
+[0.2 프리릴리스](https://github.com/hjlee233/RelayTerm/releases/tag/0.2) · [최신 정식판](https://github.com/hjlee233/RelayTerm/releases/latest) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
 
 ![RelayTerm 사이버펑크 테마와 가상 세션 예시](docs/Cyberpunk.png)
 
@@ -134,6 +134,16 @@ OpenSSH 폴더가 있으면 앱은 동봉된 ssh.exe와 libcrypto.dll의 SHA-256
 
 **로컬 셸도 전송 대상에 포함됩니다.** 실행 표시는 SSH 프로세스 또는 로컬 셸이 시작됐다는 뜻입니다. SSH 로그인이나 명령 성공을 보장하지 않습니다. 로그인 프롬프트가 끝났는지 확인하고 비밀번호나 키 암호는 해당 터미널에 직접 입력하세요. 하단 입력은 일반 텍스트입니다.
 
+## 파일 업로드 · SFTP
+
+1. SSH 서버에 로그인한 뒤 Windows 탐색기에서 파일이나 폴더를 터미널 본문에 끌어 놓으세요. 분할 화면에서는 놓은 칸 한 곳만 대상입니다. 명령 창의 전송 범위와는 무관합니다. 파일은 **파일 → 파일 업로드** 또는 탭 우클릭으로도 선택할 수 있습니다.
+2. 업로드 창에서 **서버·포트·사용자 이름과 경로**를 확인하세요. 셸이 OSC 7로 알린 폴더가 있으면 먼저 제안합니다. 없으면 실행 중 같은 접속 대상에 마지막으로 사용한 경로, 그다음 SFTP 홈(`~`)을 사용합니다. 셸의 경로와 SFTP 경로가 다를 수 있습니다. **찾기**로 서버에 연결해 상위·하위 폴더를 조회하거나 직접 입력하세요.
+3. **업로드**를 누르면 없는 폴더를 만들고 하위 폴더와 빈 폴더까지 전송합니다. 같은 이름의 파일은 각각 교체·건너뛰기·취소 중 선택합니다. 전송 중에도 터미널을 사용할 수 있습니다. 탭이나 업로드 창을 닫으면 진행 중인 전송을 취소합니다. 완료된 항목은 남습니다.
+
+별도 SFTP 연결은 저장된 비밀번호, 직접 입력한 비밀번호 또는 개인 키와 키 암호를 사용합니다. 터미널에서만 입력한 암호, OpenSSH 에이전트, 별칭과 프록시 설정은 자동 적용되지 않습니다. 서버에서 SFTP를 허용하고 표시된 주소로 직접 접속할 수 있어야 합니다. 내장 SSH와 같은 호스트 키 검증을 사용하므로 OpenSSH로 접속한 서버라도 지문 확인이 필요할 수 있습니다.
+
+로컬 PowerShell·CMD, 네트워크 드라이브, 링크와 재분석 지점은 지원하지 않습니다. 탐색기와 앱을 같은 권한으로 실행하세요. 임시 파일로 전송한 뒤 크기를 확인하고 이름을 바꿉니다. 기존 파일 교체에는 서버의 POSIX rename 지원이 필요합니다. 연결이 끊기면 서버 폴더에 `.relayterm-*.part` 파일이 남을 수 있습니다.
+
 ## 기존 설정과 인증
 
 - 지정한 폴더에서 SSH2 세션의 이름, 정렬 순서, 호스트, 사용자명, 포트와 로컬 키 경로를 가져옵니다.
@@ -165,7 +175,7 @@ dotnet run --project RelayTerm.Tests -c Release
 dotnet run --project RelayTerm.UiTests -c Release
 ```
 
-RelayTerm.Tests는 임시 세션과 가상 탭으로 설정 변환, 인수 검증과 전송 범위를 확인합니다. RelayTerm.UiTests는 Windows 데스크톱에서 별도 테스트 설정과 로컬 CMD를 사용해 다중 연결, 숨겨진 탭의 echo 응답, 탭 닫기와 확인 횟수를 검사합니다. 결과는 테스트 실행 파일 옆 tab-tests.log에 기록합니다. 두 프로젝트 모두 원격 서버에 접속하지 않습니다.
+RelayTerm.Tests는 임시 세션과 가상 탭으로 설정 변환, 인수 검증, 전송 범위와 OSC 경로 인식을 확인하고 메모리 기반 SFTP 대역으로 업로드·취소·충돌 처리를 검사합니다. RelayTerm.UiTests는 Windows 데스크톱에서 별도 테스트 설정과 로컬 CMD를 사용해 다중 연결, 숨겨진 탭의 echo 응답, 탭 닫기와 확인 횟수, Windows 파일 드롭과 분할 창의 업로드 미리보기를 검사합니다. 결과는 테스트 실행 파일 옆 tab-tests.log에 기록합니다. 두 프로젝트 모두 원격 서버에 접속하지 않습니다.
 
 터미널 의존성과 라이선스는 [THIRD-PARTY-NOTICES.txt](https://github.com/hjlee233/RelayTerm/blob/main/RelayTerm/THIRD-PARTY-NOTICES.txt)에 기록했습니다. 패키지 버전은 `packages.lock.json`에 고정했습니다.
 
@@ -181,7 +191,7 @@ pwsh -File .\scripts\Publish-RelayTerm.ps1
 
 스크립트는 공식 OpenSSH ZIP을 내려받아 SHA-256을 검증합니다. 오프라인 환경에서는 동일한 버전의 원본 ZIP 경로를 `-OpenSshZip`으로 지정할 수 있습니다. 이전 배포본이나 개인 설정은 패키지 입력으로 사용하지 않습니다.
 
-생성된 일반판과 포터블판의 폴더 및 ZIP은 `dist`에 저장합니다. 검증 후 이전 폴더와 ZIP은 `dist/old`로 이동하며 자동 삭제하지 않습니다. GitHub 릴리스에는 태그와 일치하는 `RelayTerm-Portable-<태그>-win-x64.zip`만 첨부합니다.
+기본 배포는 포터블판만 만듭니다. 일반판을 함께 요청받은 경우에만 `-IncludeStandard`를 지정하세요. 생성된 폴더 및 ZIP은 `dist`에 저장합니다. 검증 후 이전 폴더와 ZIP은 `dist/old`로 이동하며 자동 삭제하지 않습니다. GitHub 릴리스에는 태그와 일치하는 `RelayTerm-Portable-<태그>-win-x64.zip`만 첨부합니다.
 
 ## 라이선스
 

@@ -13,7 +13,7 @@ using System.Windows.Threading;
 using EasyWindowsTerminalControl;
 using RelayTerm;
 
-internal static class TabTests
+internal static partial class TabTests
 {
     private static MainWindow window;
     private static readonly string Log = Path.Combine(AppContext.BaseDirectory, "tab-tests.log");
@@ -570,6 +570,8 @@ internal static class TabTests
         Menu(lab.ContextMenu, "모두 새 탭").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await CheckRunning(4);
         Check(Panes.Count(p => p.IsVisible) == 1, "single layout");
+        var dropTargets = Panes.Select(pane => Field(pane, "fileDrop")).ToArray();
+        await CheckTerminalFileDrop(Panes.Single(pane => pane.IsVisible));
         try { await CheckThemes(store, file, profiles.ToArray()); }
         finally { if (!Find<MenuItem>("ThemeEnterprise").IsChecked) ChooseTheme("Enterprise"); }
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();
@@ -605,6 +607,7 @@ internal static class TabTests
         var four = Find<RadioButton>("FourMode");
         four.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
         Check(Panes.Count(p => p.IsVisible) == 3, "split layout");
+        await CheckSplitUpload();
         CloseByMenu(1, "왼쪽");
         Check(Panes.Length == 2 && Panes.All(p => p.IsVisible), "split after close");
 
@@ -641,6 +644,8 @@ internal static class TabTests
         CloseByMenu(0, "모든 탭");
         Check(Headers.Length == 0 && Panes.Length == 0 && Find<RadioButton>("OnlyCurrent").IsChecked == true,
             "empty screen and command scope reset");
+        Check(dropTargets.All(target => (nint)Field(target, "registered") == 0),
+            "closing original terminal panes revokes every native drop registration");
 
         // Neither interactive session authenticates. Skip the first, then skip the rest.
         int dialogs = 0;

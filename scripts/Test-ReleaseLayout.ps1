@@ -4,8 +4,9 @@ $ErrorActionPreference = 'Stop'
 
 $testRoot = Join-Path (Split-Path -Parent $PSScriptRoot) '.build' ("release-layout-" + [guid]::NewGuid().ToString('N'))
 
-function New-TestRelease($Root, $Major, $Marker, [switch]$Incomplete) {
-    foreach ($name in "RelayTerm-$Major", "RelayTerm-Portable-$Major") {
+function New-TestRelease($Root, $Tag, $Marker, [switch]$Incomplete, [switch]$PortableOnly) {
+    foreach ($name in "RelayTerm-$Tag", "RelayTerm-Portable-$Tag") {
+        if ($PortableOnly -and $name -eq "RelayTerm-$Tag") { continue }
         $folder = New-Item -ItemType Directory -Path (Join-Path $Root $name)
         Set-Content -LiteralPath (Join-Path $folder.FullName 'RelayTerm.exe') -Value $Marker
         if (!$Incomplete -or $name -notlike '*Portable*') {
@@ -14,8 +15,13 @@ function New-TestRelease($Root, $Major, $Marker, [switch]$Incomplete) {
     }
 }
 
-function Assert-TestRelease($Root, $Major, $Marker) {
-    foreach ($name in "RelayTerm-$Major", "RelayTerm-Portable-$Major") {
+function Assert-TestRelease($Root, $Tag, $Marker, [switch]$PortableOnly) {
+    foreach ($name in "RelayTerm-$Tag", "RelayTerm-Portable-$Tag") {
+        if ($PortableOnly -and $name -eq "RelayTerm-$Tag") {
+            if ((Test-Path -LiteralPath (Join-Path $Root $name)) -or
+                (Test-Path -LiteralPath (Join-Path $Root "$name-win-x64.zip"))) { throw 'Unexpected standard release' }
+            continue
+        }
         foreach ($item in "$name/RelayTerm.exe", "$name-win-x64.zip") {
             if ((Get-Content -LiteralPath (Join-Path $Root $item)) -cne $Marker) {
                 throw "Unexpected release content in $Root/$item"
@@ -31,17 +37,27 @@ function Get-TestSnapshot($Root) {
     }) -join "`n"
 }
 
-foreach ($case in 'archive', 'collision', 'incomplete', 'same', 'higher', 'locked') {
+foreach ($case in 'portable', 'archive', 'collision', 'extra-standard', 'missing-standard', 'incomplete', 'same', 'higher', 'locked') {
     $fixture = Join-Path $testRoot $case
     $dist = (New-Item -ItemType Directory -Path (Join-Path $fixture 'dist')).FullName
     $stage = (New-Item -ItemType Directory -Path (Join-Path $fixture 'stage')).FullName
     $old = Join-Path $dist 'old'
-    New-TestRelease $stage 7 'new' -Incomplete:($case -eq 'incomplete')
-    New-TestRelease $dist 6 'previous'
+    $version = if ($case -eq 'portable') { [version]'0.2.0' } else { [version]'7.0.0' }
+    $tag = if ($case -eq 'portable') { '0.2' } else { '7' }
+    $previous = if ($case -eq 'portable') { '0.1' } else { '6' }
+    $both = $case -in 'archive', 'missing-standard'
+    New-TestRelease $stage $tag 'new' -Incomplete:($case -eq 'incomplete') -PortableOnly:($case -notin 'archive', 'extra-standard')
+    New-TestRelease $dist $previous 'previous'
     $notes = New-Item -ItemType Directory -Path (Join-Path $dist 'RelayTerm-notes')
     Set-Content -LiteralPath (Join-Path $notes.FullName 'readme.txt') -Value 'notes'
     Set-Content -LiteralPath (Join-Path $dist 'unrelated.zip') -Value 'other'
     switch ($case) {
+        'portable' {
+            foreach ($name in 'Config','Keys') {
+                $folder = New-Item -ItemType Directory -Path (Join-Path $dist "RelayTerm-Portable-0.1/$name")
+                Set-Content -LiteralPath (Join-Path $folder.FullName 'fixture.txt') -Value 'local only'
+            }
+        }
         'archive'   {
             New-TestRelease $dist 4 'older'
             New-TestRelease $dist '6.1.3' 'patch'
@@ -54,21 +70,25 @@ foreach ($case in 'archive', 'collision', 'incomplete', 'same', 'higher', 'locke
     }
 
     $before = Get-TestSnapshot $dist
+    $staged = Get-TestSnapshot $stage
     $failure = $null
     $lock = $null
     if ($case -eq 'locked') {
         $lock = [IO.File]::Open((Join-Path $dist 'RelayTerm-6-win-x64.zip'), 'Open', 'Read', 'None')
     }
-    try { Complete-RelayTermRelease -Dist $dist -Stage $stage -Version ([version]'7.0.0') }
+    try {
+        if ($both) { Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version -IncludeStandard }
+        else { Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version }
+    }
     catch { $failure = $_ }
     finally { if ($lock) { $lock.Dispose() } }
-    if ($case -in 'incomplete', 'same', 'higher', 'locked') {
+    if ($case -in 'missing-standard', 'incomplete', 'same', 'higher', 'locked') {
         if (!$failure -or $before -cne (Get-TestSnapshot $dist)) { throw "$case should fail without changing dist" }
-        if ($case -eq 'locked') { Assert-TestRelease $stage 7 'new' }
+        if ($staged -cne (Get-TestSnapshot $stage)) { throw "$case should retain all staged files" }
     } else {
         if ($failure) { throw $failure }
-        Assert-TestRelease $dist 7 'new'
-        if (Get-ChildItem -LiteralPath $dist | Where-Object Name -Match '^RelayTerm-(Portable-)?(4|6)(-win-x64\.zip)?$') {
+        Assert-TestRelease $dist $tag 'new' -PortableOnly:(!$both)
+        if (Get-RelayTermArtifacts $dist | Where-Object Version -LT (ConvertTo-RelayTermVersion $tag)) {
             throw 'An earlier release remains in dist'
         }
         if ((Get-Content -LiteralPath (Join-Path $notes.FullName 'readme.txt')) -cne 'notes' -or
@@ -80,11 +100,25 @@ foreach ($case in 'archive', 'collision', 'incomplete', 'same', 'higher', 'locke
             if ((Get-Content -LiteralPath (Join-Path $old 'RelayTerm-Portable-win-x64-OpenSSH-PEM.zip')) -ne 'legacy') {
                 throw 'Legacy ZIP not archived'
             }
-        } else {
+        } elseif ($case -eq 'collision') {
             Assert-TestRelease $old 6 'already archived'
             $sets = @(Get-ChildItem -LiteralPath $old -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'RelayTerm-6') })
             if ($sets.Count -ne 1) { throw 'Expected a single new archive directory' }
             Assert-TestRelease $sets[0].FullName 6 'previous'
+        } else {
+            Assert-TestRelease $old $previous 'previous'
+            if ($case -eq 'portable') {
+                foreach ($name in 'Config','Keys') {
+                    $archived = Join-Path $old "RelayTerm-Portable-0.1/$name/fixture.txt"
+                    if ((Get-Content -LiteralPath $archived) -ne 'local only' -or
+                        (Test-Path -LiteralPath (Join-Path $dist "RelayTerm-Portable-0.2/$name/fixture.txt"))) {
+                        throw 'Previous settings and keys must remain only in the archive.'
+                    }
+                }
+            } elseif (!(Test-Path -LiteralPath (Join-Path $stage 'RelayTerm-7/RelayTerm.exe')) -or
+                      !(Test-Path -LiteralPath (Join-Path $stage 'RelayTerm-7-win-x64.zip'))) {
+                throw 'Standard artifacts should stay untouched when not requested.'
+            }
         }
     }
     Write-Output "PASS $case"

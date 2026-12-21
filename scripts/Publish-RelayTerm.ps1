@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string] $OpenSshZip, [switch] $Preview)
+param([string] $OpenSshZip, [switch] $Preview, [switch] $IncludeStandard)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReleaseLayout.ps1')
@@ -10,7 +10,6 @@ $dist = Join-Path $root 'dist'
 $build = Join-Path $root '.build'
 $version = [version]([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
 $tag = Get-RelayTermTag $version
-$standard = "RelayTerm-$tag"
 $portable = "RelayTerm-Portable-$tag"
 
 function Invoke-ReleaseDotnet {
@@ -111,22 +110,26 @@ $previous = @(if (Test-Path -LiteralPath $dist) { Get-RelayTermArtifacts $dist |
 $blocked = @($previous | Where-Object Version -GE (ConvertTo-RelayTermVersion $version.ToString()))
 if ($Preview) {
     Write-Host "예정 버전 $tag / 대상 $dist"
+    Write-Host "생성 예정  $portable-win-x64.zip"
+    if ($IncludeStandard) { Write-Host "생성 예정  RelayTerm-$tag-win-x64.zip" }
     if ($blocked.Count) { Write-Host '같거나 더 높은 버전이 이미 있습니다. 배포 및 이동을 하지 않습니다.' }
     else { foreach ($entry in $previous) { Write-Host "old로 이동 예정  $($entry.Item.Name)" } }
     return
 }
 if ($blocked.Count) { throw '같거나 더 높은 버전이 dist에 있습니다. RelayTerm.csproj의 Version을 확인하세요.' }
 $stage = (New-Item -ItemType Directory -Path (Join-Path $build ("release-" + [guid]::NewGuid().ToString('N')))).FullName
-$normalOut = Join-Path $stage $standard
 $portableOut = Join-Path $stage $portable
 Write-Host "RelayTerm $tag 배포 준비  $stage"
 $common = @('-c','Release','--no-restore','-r','win-x64','-p:UseSharedCompilation=false')
 Invoke-ReleaseDotnet restore $project -r win-x64 '-p:SelfContained=true' --locked-mode
-Invoke-ReleaseDotnet publish $project @common --self-contained false -o $normalOut
+if ($IncludeStandard) {
+    $normalOut = Join-Path $stage "RelayTerm-$tag"
+    Invoke-ReleaseDotnet publish $project @common --self-contained false -o $normalOut
+    New-VerifiedReleaseZip $normalOut
+}
 Invoke-ReleaseDotnet publish $project @common --self-contained true '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableSingleFileAnalyzer=false' '-p:EnableCompressionInSingleFile=false' -o $portableOut
 Add-RelayTermPortableAssets $OpenSshZip $portableOut
-New-VerifiedReleaseZip $normalOut
 New-VerifiedReleaseZip $portableOut
 
 [void][IO.Directory]::CreateDirectory($dist)
-Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version
+Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version -IncludeStandard:$IncludeStandard

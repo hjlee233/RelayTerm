@@ -14,10 +14,15 @@ public sealed class TerminalPane : Border, IDisposable
     private readonly string commandLine;
     private readonly PasswordConnection? ssh;
     internal event EventHandler? AuthenticationFailed;
+    internal event Action<string[]>? FilesDropped;
+    internal event Action<bool>? FileDragChanged;
+    internal event Action<string>? OutputObserved;
+    internal Func<bool>? CanDropFiles { get; set; }
+    private readonly TerminalFileDrop fileDrop;
     private readonly SessionPty pty = new();
     private TerminalControl? view;
     private TerminalContainer? container;
-    private bool disposed;
+    private volatile bool disposed;
     private bool focusRequested;
     private UiTheme requestedTheme;
     private bool themePending = true;
@@ -31,12 +36,17 @@ public sealed class TerminalPane : Border, IDisposable
     public TerminalPane(string commandLine)
     {
         this.commandLine = commandLine;
+        fileDrop = new TerminalFileDrop(this,
+            () => IsVisible && IsRunning && FilesDropped != null && CanDropFiles?.Invoke() == true,
+            dragging => FileDragChanged?.Invoke(dragging),
+            paths => FilesDropped?.Invoke(paths));
         ApplyTheme(ThemeManager.Current);
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.None);
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.None);
         Loaded += (_, _) => EnsureView();
         IsVisibleChanged += (_, _) =>
         {
+            if (!IsVisible) fileDrop.Leave();
             EnsureView();
             if (IsVisible && themePending)
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
@@ -65,6 +75,13 @@ public sealed class TerminalPane : Border, IDisposable
     // The native DirectX surface receives mouse input outside the WPF visual tree.
     private IntPtr NativeMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message == 0x0233) // WM_DROPFILES: never let the terminal paste paths into the shell.
+        {
+            handled = true;
+            fileDrop.LegacyDrop(wParam);
+            return IntPtr.Zero;
+        }
+        if (message == 0x0002) fileDrop.Detach(); // WM_DESTROY
         if (IsVisible && !disposed && message is 0x0007 or 0x0201 or 0x0204)
         {
             if (message != 0x0007) FocusTerminal();
@@ -90,10 +107,18 @@ public sealed class TerminalPane : Border, IDisposable
         var terminal = (TerminalControl)sender;
         terminal.Loaded -= Start;
         if (disposed) return;
+        ITerminalConnection connection = ssh != null ? ssh : pty;
+        connection.TerminalOutput += ObserveOutput;
         try
         {
             container = FindContainer(terminal);
-            if (container != null) container.MessageHook += NativeMessage;
+            if (container != null)
+            {
+                container.MessageHook += NativeMessage;
+                container.Loaded += ContainerLoaded;
+                container.Unloaded += ContainerUnloaded;
+                fileDrop.Attach(container.Handle);
+            }
             ApplyTheme(requestedTheme);
             if (focusRequested && IsVisible) FocusTerminal();
             int columns = terminal.Columns > 0 ? terminal.Columns : 100;
@@ -134,8 +159,34 @@ public sealed class TerminalPane : Border, IDisposable
         }
         finally
         {
+            connection.TerminalOutput -= ObserveOutput;
             pty.TermReady -= OnReady;
         }
+    }
+
+    private void ContainerLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!disposed && container != null) fileDrop.Attach(container.Handle);
+    }
+
+    private void ContainerUnloaded(object sender, RoutedEventArgs e) => fileDrop.Detach();
+
+    private void DetachContainer()
+    {
+        fileDrop.Detach();
+        if (container == null) return;
+        container.MessageHook -= NativeMessage;
+        container.Loaded -= ContainerLoaded;
+        container.Unloaded -= ContainerUnloaded;
+        container = null;
+    }
+
+    // OSC parsing runs on the connection's output thread. Never buffer terminal text here.
+    private void ObserveOutput(object? sender, TerminalOutputEventArgs e)
+    {
+        if (disposed || string.IsNullOrEmpty(e.Data)) return;
+        try { OutputObserved?.Invoke(e.Data); }
+        catch (Exception) { /* A failed observer must not interrupt the terminal read loop. */ }
     }
 
     private void OnSshReady(object? sender, EventArgs e)
@@ -169,12 +220,14 @@ public sealed class TerminalPane : Border, IDisposable
 
     private void SetState(string state)
     {
+        if (!IsRunning) fileDrop.Leave();
         State = state;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ShowError(Exception ex)
     {
+        DetachContainer();
         ssh?.Dispose();
         if (view != null) view.Connection = null;
         view = null;
@@ -214,8 +267,8 @@ public sealed class TerminalPane : Border, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        DetachContainer();
         ssh?.Dispose();
-        if (container != null) container.MessageHook -= NativeMessage;
         if (view != null)
         {
             view.Loaded -= Start;

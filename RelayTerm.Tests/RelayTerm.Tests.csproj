@@ -16,5 +16,7 @@
     <Compile Include="../RelayTerm/BatchAuth.cs" Link="BatchAuth.cs" />
     <Compile Include="../RelayTerm/Dispatch.cs" Link="Dispatch.cs" />
     <Compile Include="../RelayTerm/MatrixText.cs" Link="MatrixText.cs" />
+    <Compile Include="../RelayTerm/RemoteDirectory.cs" Link="RemoteDirectory.cs" />
+    <Compile Include="../RelayTerm/UploadTransfer.cs" Link="UploadTransfer.cs" />
   </ItemGroup>
 </Project>

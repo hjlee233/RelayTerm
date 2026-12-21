@@ -49,7 +49,8 @@ function Complete-RelayTermRelease {
     param(
         [Parameter(Mandatory)] [string] $Dist,
         [Parameter(Mandatory)] [string] $Stage,
-        [Parameter(Mandatory)] [version] $Version
+        [Parameter(Mandatory)] [version] $Version,
+        [switch] $IncludeStandard
     )
     $ErrorActionPreference = 'Stop'
     $dist = (Resolve-Path -LiteralPath $Dist).Path
@@ -74,7 +75,10 @@ function Complete-RelayTermRelease {
     $existing = @(Get-RelayTermArtifacts $dist)
     $target = ConvertTo-RelayTermVersion $Version.ToString()
     if ($existing | Where-Object Version -GE $target) { throw '같거나 더 높은 버전이 dist에 있습니다. 새 버전 번호를 확인하세요.' }
-    $names = foreach ($base in "RelayTerm-$tag", "RelayTerm-Portable-$tag") {
+    # The switch selects only new artifacts. Always archive older releases of both kinds.
+    $packages = @("RelayTerm-Portable-$tag")
+    if ($IncludeStandard) { $packages += "RelayTerm-$tag" }
+    $names = foreach ($base in $packages) {
         if (!(Test-Path -LiteralPath (Join-Path $stage "$base\RelayTerm.exe") -PathType Leaf) -or
             !(Test-Path -LiteralPath (Join-Path $stage "$base-win-x64.zip") -PathType Leaf)) {
             throw "배포 폴더 또는 ZIP이 준비되지 않았습니다. $base"

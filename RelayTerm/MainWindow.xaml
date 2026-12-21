@@ -32,6 +32,7 @@
       <MenuItem Header="SSH 빠른 연결" Click="QuickFocus" InputGestureText="Alt+R"/>
       <MenuItem Header="새 PowerShell" Click="Power" InputGestureText="Ctrl+Shift+T"/>
       <MenuItem Header="새 명령 프롬프트" Click="Cmd"/>
+      <MenuItem x:Name="UploadMenu" Header="파일 업로드…" Click="PickUpload" IsEnabled="False"/>
       <Separator/><MenuItem Header="탭 닫기" Click="CloseActive" InputGestureText="Ctrl+Shift+W"/>
       <MenuItem Header="종료" Click="Quit"/>
      </MenuItem>

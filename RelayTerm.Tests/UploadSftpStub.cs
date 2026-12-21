@@ -1,0 +1,103 @@
+// Offline stand-in for the SSH.NET members consumed by the linked UploadTransfer.cs.
+// The application project compiles against the actual package. No sockets are used here.
+namespace Renci.SshNet.Common
+{
+    internal class SshException : Exception { }
+    internal sealed class SftpPathNotFoundException : SshException { }
+}
+
+namespace Renci.SshNet.Sftp
+{
+    internal sealed record ISftpFile(string FullName, bool IsDirectory, long Length, bool IsSymbolicLink)
+    {
+        public bool IsRegularFile => !IsDirectory && !IsSymbolicLink;
+        public DateTime LastWriteTimeUtc => DateTime.UnixEpoch;
+    }
+}
+
+namespace Renci.SshNet
+{
+    using Common;
+    using Sftp;
+
+    internal sealed class SftpClient
+    {
+        public string WorkingDirectory => "/home/test";
+        public bool IsConnected => true;
+        internal HashSet<string> Folders { get; } = ["/", "/home", "/home/test"];
+        internal Dictionary<string, byte[]> Files { get; } = [];
+        internal HashSet<string> Links { get; } = [];
+        internal List<string> Deleted { get; } = [];
+        internal List<(string From, string To, bool Posix)> Renamed { get; } = [];
+        internal bool SupportPosix { get; init; } = true;
+        internal bool SimulateCollision { get; init; }
+        internal Action? AfterWrite { get; init; }
+
+        public Task<ISftpFile> GetAsync(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!Folders.Contains(path) && !Files.ContainsKey(path) && !Links.Contains(path))
+                throw new SftpPathNotFoundException();
+            return Task.FromResult(new ISftpFile(path, Folders.Contains(path),
+                Files.GetValueOrDefault(path)?.Length ?? 0, Links.Contains(path)));
+        }
+
+        public Task CreateDirectoryAsync(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            RequireParent(path);
+            if (Files.ContainsKey(path) || !Folders.Add(path)) throw new IOException("Existing path");
+            return Task.CompletedTask;
+        }
+
+        public Task<Stream> OpenAsync(string path, FileMode mode, FileAccess access, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            RequireParent(path);
+            if (mode != FileMode.CreateNew || access != FileAccess.Write)
+                throw new InvalidOperationException("Must use exclusive creation.");
+            if (SimulateCollision) Files.Add(path, [99]);
+            if (!Files.TryAdd(path, [])) throw new IOException("Already exists");
+            return Task.FromResult<Stream>(new UploadStream(data => Files[path] = data, AfterWrite));
+        }
+
+        public void RenameFile(string from, string to, bool isPosix)
+        {
+            RequireParent(to);
+            if (isPosix && !SupportPosix) throw new NotSupportedException("No POSIX rename");
+            if (!isPosix && Files.ContainsKey(to)) throw new IOException("Already exists");
+            Renamed.Add((from, to, isPosix));
+            Files[to] = Files[from];
+            Files.Remove(from);
+        }
+
+        public Task DeleteFileAsync(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Deleted.Add(path);
+            Files.Remove(path);
+            return Task.CompletedTask;
+        }
+
+        private void RequireParent(string path)
+        {
+            if (!Folders.Contains(path[..Math.Max(1, path.LastIndexOf('/'))]))
+                throw new SftpPathNotFoundException();
+        }
+
+        private sealed class UploadStream(Action<byte[]> save, Action? afterWrite) : MemoryStream
+        {
+            public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+            {
+                await base.WriteAsync(buffer, token);
+                afterWrite?.Invoke();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) save(ToArray());
+                base.Dispose(disposing);
+            }
+        }
+    }
+}
