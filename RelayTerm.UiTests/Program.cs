@@ -578,6 +578,7 @@ internal static partial class TabTests
         var dropTargets = Panes.Select(pane => Field(pane, "fileDrop")).ToArray();
         await CheckTerminalFileDrop(Panes.Single(pane => pane.IsVisible));
         await CheckTerminalTab(Panes.Single(pane => pane.IsVisible));
+        await CheckTerminalNavigation(Panes.Single(pane => pane.IsVisible));
         try { await CheckThemes(store, file, profiles.ToArray()); }
         finally { if (!Find<MenuItem>("ThemeEnterprise").IsChecked) ChooseTheme("Enterprise"); }
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();
@@ -616,6 +617,7 @@ internal static partial class TabTests
         four.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
         Check(Panes.Count(p => p.IsVisible) == 3, "split layout");
         await CheckTerminalWheel();
+        await CheckTerminalPaste();
         await CheckSplitUpload();
         CloseByMenu(1, "왼쪽");
         Check(Panes.Length == 2 && Panes.All(p => p.IsVisible), "split after close");

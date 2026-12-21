@@ -15,6 +15,8 @@ public sealed class TerminalPane : Border, IDisposable
     private readonly IntegratedSshConnection? ssh;
     internal event EventHandler? AuthenticationFailed;
     internal event Action<string[]>? FilesDropped;
+    internal event Action<string>? ClipboardRequested;
+    private bool reportingRightClick;
     internal event Action<bool>? FileDragChanged;
     internal RemoteDirectory Directory { get; } = new();
     internal event Action<string>? OutputObserved;
@@ -46,7 +48,9 @@ public sealed class TerminalPane : Border, IDisposable
             paths => FilesDropped?.Invoke(paths));
         ApplyTheme(ThemeManager.Current);
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.None);
-        KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.None);
+        // Keep arrows inside this pane so the native renderer can encode them
+        // for the current cursor mode without moving focus to a splitter.
+        KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
         Loaded += (_, _) => EnsureView();
         IsVisibleChanged += (_, _) =>
         {
@@ -84,6 +88,13 @@ public sealed class TerminalPane : Border, IDisposable
     // The native DirectX surface receives mouse input outside the WPF visual tree.
     private IntPtr NativeMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message is 0x0100 or 0x0101 && wParam == 0x79) // VK_F10
+        {
+            // TerminalContainer's earlier hook already sent this key to the
+            // connection. DefWindowProc would also activate the window menu.
+            handled = true;
+            return IntPtr.Zero;
+        }
         if (message == 0x0233) // WM_DROPFILES: never let the terminal paste paths into the shell.
         {
             handled = true;
@@ -91,13 +102,67 @@ public sealed class TerminalPane : Border, IDisposable
             return IntPtr.Zero;
         }
         if (message == 0x0002) fileDrop.Detach(); // WM_DESTROY
-        if (IsVisible && !disposed && message is 0x0007 or 0x0201 or 0x0204)
+        if (message is 0x0204 or 0x0205 or 0x0206) // WM_RBUTTONDOWN / UP / DBLCLK
+        {
+            handled = true;
+            if (IsVisible && IsEnabled && !disposed)
+                RightClick(hwnd, message == 0x0205, (int)wParam, lParam.ToInt64());
+            return IntPtr.Zero;
+        }
+        if (message == 0x0215) reportingRightClick = false; // WM_CAPTURECHANGED
+        if (IsVisible && !disposed && message is 0x0007 or 0x0201)
         {
             if (message != 0x0007) FocusTerminal();
             Activated?.Invoke(this, EventArgs.Empty);
         }
         return IntPtr.Zero;
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SetCapture(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    private void RightClick(IntPtr hwnd, bool release, int keys, long point)
+    {
+        if (release)
+        {
+            if (!reportingRightClick) return;
+            reportingRightClick = false;
+            ReleaseCapture();
+        }
+        else
+        {
+            FocusTerminal();
+            Activated?.Invoke(this, EventArgs.Empty);
+            if (!wheel.TracksMouse || (keys & 4) != 0 || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                ClipboardRequested?.Invoke(SelectedText());
+                return;
+            }
+        }
+
+        if (!IsRunning || container is not { } host || view is not { Columns: > 0, Rows: > 0 }) return;
+        var dpi = VisualTreeHelper.GetDpi(host);
+        int x = Math.Max(0, (int)unchecked((short)point));
+        int y = Math.Max(0, (int)unchecked((short)(point >> 16)));
+        int col = Cell(x, host.ActualWidth * dpi.DpiScaleX, view.Columns);
+        int row = Cell(y, host.ActualHeight * dpi.DpiScaleY, view.Rows);
+        var input = wheel.RightButton(release, (keys & 8) != 0, Keyboard.Modifiers.HasFlag(ModifierKeys.Alt),
+            col, row, x + 1, y + 1);
+        if (input == null) return;
+        if (!release)
+        {
+            SetCapture(hwnd);
+            reportingRightClick = true;
+        }
+        ITerminalConnection connection = ssh != null ? ssh : pty;
+        connection.WriteInput(input);
+    }
+
+    private static int Cell(double position, double size, int count) =>
+        Math.Clamp(1 + (int)(position * count / Math.Max(1, size)), 1, count);
 
     private void EnsureView()
     {
@@ -283,8 +348,8 @@ public sealed class TerminalPane : Border, IDisposable
     {
         if (p.X < 0 || p.Y < 0 || p.X >= host.ActualWidth || p.Y >= host.ActualHeight ||
             view is not { Columns: > 0, Rows: > 0 }) return false;
-        int column = 1 + (int)(p.X * view.Columns / host.ActualWidth);
-        int row = 1 + (int)(p.Y * view.Rows / host.ActualHeight);
+        int column = Cell(p.X, host.ActualWidth, view.Columns);
+        int row = Cell(p.Y, host.ActualHeight, view.Rows);
         var dpi = VisualTreeHelper.GetDpi(host);
         string? data = wheel.Scroll(delta, column, row, ssh == null,
             1 + (int)(p.X * dpi.DpiScaleX), 1 + (int)(p.Y * dpi.DpiScaleY));
@@ -326,6 +391,12 @@ public sealed class TerminalPane : Border, IDisposable
                 : "\x1b[9;15;9;1;0;1_\x1b[9;15;0;0;0;1_");
         }
         return true;
+    }
+
+    internal void Paste(string text)
+    {
+        string input = wheel.FormatPaste(text);
+        if (input.Length != 0) Send(input);
     }
 
     public void Send(string input)

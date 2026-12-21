@@ -11,7 +11,32 @@ internal sealed class TerminalWheel
     private readonly char[] parameters = new char[96];
     private State state;
     private int length, tracking, encoding, remainder;
-    private bool alternate;
+    private bool alternate, bracketedPaste;
+
+    internal bool TracksMouse
+    {
+        get { lock (gate) return tracking != 0; }
+    }
+
+    // Both VT connections and ConPTY advertise bracketed paste via DECSET 2004.
+    // Keep large clipboard operations outside the terminal reader's lock.
+    internal string FormatPaste(string text)
+    {
+        bool bracketed;
+        lock (gate) bracketed = bracketedPaste;
+        // Clipboard data must never terminate its own paste or supply a second
+        // set of brackets. Strip stray introducers too, including 8-bit CSI.
+        if (text.AsSpan().IndexOfAny('\x1b', '\u009b') >= 0)
+        {
+            text = text.Replace("\x1b[200~", "").Replace("\x1b[201~", "")
+                       .Replace("\u009b200~", "").Replace("\u009b201~", "")
+                       .Replace("\x1b", "").Replace("\u009b", "");
+        }
+        if (text.Length == 0) return "";
+        return bracketed
+            ? "\x1b[200~" + text.ReplaceLineEndings("\n") + "\x1b[201~"
+            : text.ReplaceLineEndings("\r");
+    }
 
     internal void Observe(string output)
     {
@@ -32,7 +57,11 @@ internal sealed class TerminalWheel
                 switch (state)
                 {
                     case State.Escape:
-                        if (c == 'c') Reset();
+                        if (c == 'c')
+                        {
+                            ResetScreen();
+                            bracketedPaste = false;
+                        }
                         state = c switch
                         {
                             '[' => State.Csi,
@@ -58,7 +87,7 @@ internal sealed class TerminalWheel
         }
     }
 
-    private void Reset()
+    private void ResetScreen()
     {
         alternate = false;
         tracking = encoding = remainder = 0;
@@ -74,8 +103,12 @@ internal sealed class TerminalWheel
             {
                 case 47 or 1047 or 1049:
                     if (enabled) alternate = true;
-                    else Reset();
+                    else ResetScreen();
                     break;
+                case 2004:
+                    // Paste mode is independent of the screen and wheel state.
+                    bracketedPaste = enabled;
+                    continue;
                 case 1000 or 1002 or 1003:
                     tracking = enabled ? mode : 0;
                     break;
@@ -105,13 +138,7 @@ internal sealed class TerminalWheel
             if (tracking != 0)
             {
                 int button = steps > 0 ? 64 : 65;
-                input = encoding switch
-                {
-                    1006 => FormattableString.Invariant($"\x1b[<{button};{column};{row}M"),
-                    1016 => FormattableString.Invariant($"\x1b[<{button};{pixelX};{pixelY}M"),
-                    1015 => FormattableString.Invariant($"\x1b[{button + 32};{column};{row}M"),
-                    _ => LegacyMouse(button, column, row, encoding == 1005)
-                };
+                input = MouseReport(button, false, column, row, pixelX, pixelY);
             }
             else if (win32)
             {
@@ -125,6 +152,30 @@ internal sealed class TerminalWheel
 
             return Math.Abs(steps) == 1 ? input : string.Concat(Enumerable.Repeat(input, Math.Abs(steps)));
         }
+    }
+
+    // Never delegate a right press to the renderer. Its fallback if focus or
+    // tracking changes between messages is to paste straight from the clipboard.
+    internal string? RightButton(bool release, bool ctrl, bool alt, int column, int row, int pixelX, int pixelY)
+    {
+        lock (gate)
+        {
+            if (tracking == 0) return null;
+            int button = release && encoding is not (1006 or 1016) ? 3 : 2;
+            return MouseReport(button | (ctrl ? 16 : 0) | (alt ? 8 : 0), release, column, row, pixelX, pixelY);
+        }
+    }
+
+    private string MouseReport(int button, bool release, int column, int row, int pixelX, int pixelY)
+    {
+        char suffix = release ? 'm' : 'M';
+        return encoding switch
+        {
+            1006 => FormattableString.Invariant($"\x1b[<{button};{column};{row}{suffix}"),
+            1016 => FormattableString.Invariant($"\x1b[<{button};{pixelX};{pixelY}{suffix}"),
+            1015 => FormattableString.Invariant($"\x1b[{button + 32};{column};{row}M"),
+            _ => LegacyMouse(button, column, row, encoding == 1005)
+        };
     }
 
     private static string LegacyMouse(int button, int column, int row, bool utf8)

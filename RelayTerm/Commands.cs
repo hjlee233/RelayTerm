@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -88,7 +89,7 @@ public partial class MainWindow
         buttons.Children.Add(ok);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
-        var heading = new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) };
+        var heading = new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(heading, Dock.Top);
         root.Children.Add(heading);
         var preview = new TextBox
@@ -105,20 +106,48 @@ public partial class MainWindow
         return dialog.ShowDialog() == true;
     }
 
+    private readonly Func<string> readClipboard = Clipboard.GetText;
+    private readonly Action<string> writeClipboard = Clipboard.SetText;
+    private bool pasting;
+
+    private void CopyText(string text)
+    {
+        try { writeClipboard(text); }
+        catch (ExternalException) { Status.Text = "클립보드에 복사할 수 없습니다. 다시 시도하세요."; }
+    }
+
     private void CopySelection(object sender, RoutedEventArgs e)
     {
         var text = active?.Terminal.SelectedText();
-        if (!string.IsNullOrEmpty(text)) Clipboard.SetText(text);
+        if (!string.IsNullOrEmpty(text)) CopyText(text);
         else Status.Text = "터미널에서 복사할 내용을 먼저 선택하세요.";
     }
+
     private void Paste(object sender, RoutedEventArgs e)
     {
-        if (active is not { } tab || !tab.Terminal.IsRunning || !Clipboard.ContainsText()) return;
-        string text = Clipboard.GetText();
-        if (string.IsNullOrEmpty(text)) return;
-        if (text.Any(char.IsControl) && !ConfirmDelivery("제어 문자 또는 줄바꿈을 포함한 내용을 붙여넣을까요?", tab.Name, text)) return;
-        try { tab.Terminal.Send(text.ReplaceLineEndings("\r")); tab.Terminal.FocusTerminal(); }
+        if (active is { } tab) PasteInto(tab);
+    }
+
+    private void PasteInto(Tab tab)
+    {
+        if (pasting || !tab.Terminal.IsRunning) return;
+        pasting = true;
+        try
+        {
+            string text = readClipboard();
+            if (string.IsNullOrEmpty(text)) return;
+            if (text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029') &&
+                !ConfirmDelivery("줄바꿈이나 제어 문자가 있어 명령이 실행될 수 있습니다.",
+                    $"{tab.Name}   ·   {Description(tab.Profile)}", text)) return;
+            // A modal dialog runs a nested message loop. Never retarget a paste
+            // if the user closed or switched sessions while it was open.
+            if (active != tab || !visible.Contains(tab) || !tab.Terminal.IsRunning) return;
+            tab.Terminal.Paste(text);
+            tab.Terminal.FocusTerminal();
+        }
+        catch (ExternalException) { Status.Text = "클립보드를 읽을 수 없습니다. 다시 시도하세요."; }
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { Alert(ex.Message); }
+        finally { pasting = false; }
     }
     private void ClearTerminal(object sender, RoutedEventArgs e) => active?.Terminal.ClearScreen();
 }

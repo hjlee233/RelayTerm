@@ -20,13 +20,17 @@ internal static partial class Program
     {
         var wheel = new TerminalWheel();
         wheel.Observe("\x1b[?1006h");
-        Check(wheel.Scroll(120, 2, 5) == null, "Mouse encoding alone must not enable reports.");
+        Check(wheel.RightButton(false, false, false, 5, 6, 7, 8) == null, "No mouse mode, no report.");
+        Check(!wheel.TracksMouse && wheel.Scroll(120, 2, 5) == null, "Mouse encoding alone must not enable reports.");
         wheel.Observe("\x1b[?1049h\x1b[?1006;10");
         wheel.Observe("00h\x1b[?1002h");
-        Check(wheel.Scroll(120, 123, 12) == "\x1b[<64;123;12M" &&
+        Check(wheel.RightButton(false, false, false, 4, 9, 43, 87) == "\x1b[<2;4;9M" &&
+            wheel.RightButton(true, false, false, 5, 9, 45, 87) == "\x1b[<2;5;9m",
+            "SGR right button press or release is incorrect.");
+        Check(wheel.TracksMouse && wheel.Scroll(120, 123, 12) == "\x1b[<64;123;12M" &&
             wheel.Scroll(-120, 123, 12) == "\x1b[<65;123;12M", "Vim wheel report or position incorrect.");
         wheel.Observe("\x1b[?1006;1000l\x1b[?1002l");
-        Check(wheel.Scroll(-120, 2, 5) == "\x1b[6~", "Disabling mouse must restore paging.");
+        Check(!wheel.TracksMouse && wheel.Scroll(-120, 2, 5) == "\x1b[6~", "Disabling mouse must restore paging.");
         wheel.Observe("\x1b[?1003h");
         Check(wheel.Scroll(120, 1, 2) == "\x1b[M\u0060!\"", "Invalid classic wheel encoding.");
         wheel.Observe("\x1b[?1015h");
@@ -34,7 +38,7 @@ internal static partial class Program
         wheel.Observe("\x1b[?1016h");
         Check(wheel.Scroll(120, 4, 7, false, 35, 112) == "\x1b[<64;35;112M", "Wrong pixel report.");
         wheel.Observe("\x1b[?1049l");
-        Check(wheel.Scroll(120, 1, 2) == null, "Mouse reports escaped to normal screen.");
+        Check(!wheel.TracksMouse && wheel.Scroll(120, 1, 2) == null, "Mouse reports escaped to normal screen.");
     }
 
     private static void WheelPrecision()
@@ -58,6 +62,34 @@ internal static partial class Program
         Check(wheel.Scroll(-120, 1, 1) == null, "Unrelated output must not affect the prompt.");
         wheel.Observe("\x1b[?1049h\x1b[?1006;1000h\u001bc");
         Check(wheel.Scroll(120, 1, 1) == null, "Terminal reset left wheel mode enabled.");
+        CheckPasteModes();
+    }
+
+    private static void CheckPasteModes()
+    {
+        var wheel = new TerminalWheel();
+        const string raw = "첫 줄\r\n둘째\r셋째\n";
+        const string bracketed = "\x1b[200~첫 줄\n둘째\n셋째\n\x1b[201~";
+        wheel.Observe("\x1b]0;\x1b[?2004h\a\x1b[?2004$p");
+        Check(wheel.FormatPaste(raw) == "첫 줄\r둘째\r셋째\r", "Unexpected paste mode from a title or query.");
+        wheel.Observe("\x1b[?1049h");
+        wheel.Scroll(60, 1, 1);
+        wheel.Observe("\x1b[?9001;20");
+        wheel.Observe("04h");
+        Check(wheel.Scroll(60, 1, 1) == "\x1b[5~", "Paste mode discarded a partial scroll.");
+        Check(wheel.FormatPaste(raw) == bracketed && wheel.FormatPaste("") == "",
+            "Expected LF-normalized paste without an extra Enter.");
+        Check(wheel.FormatPaste("\x1b[200~a\x1b[201~b\u009b200~c\u009b201~") == "\x1b[200~abc\x1b[201~",
+            "Clipboard contents escaped the paste wrapper.");
+        Check(wheel.FormatPaste("\x1b[20\x1b[201~1~").Count(c => c == '\x1b') == 2,
+            "Nested paste delimiters reassembled.");
+        wheel.Observe("\x1b[?1049l");
+        Check(wheel.FormatPaste(raw) == bracketed && new TerminalWheel().FormatPaste("x") == "x",
+            "Paste mode must survive a screen switch and stay local to its pane.");
+        wheel.Observe("\x1b[?2004l");
+        Check(wheel.FormatPaste("\x1b[200~plain\x1b[201~") == "plain", "Plain paste contains markers.");
+        wheel.Observe("\x1b[?1000;2004h\u001bc");
+        Check(!wheel.TracksMouse && wheel.FormatPaste("a\nb") == "a\rb", "Reset left input modes enabled.");
     }
 
     private static void WheelConPty()

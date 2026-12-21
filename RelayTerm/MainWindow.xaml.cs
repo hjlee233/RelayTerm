@@ -142,6 +142,28 @@ public partial class MainWindow : Window
     private void HandleKeys(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key is Key.C or Key.V)
+        {
+            // WPF text fields must never send clipboard data to a session.
+            if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase box)
+            {
+                e.Handled = true;
+                if (key == Key.C) box.Copy();
+                else if (!box.IsReadOnly) box.Paste();
+                return;
+            }
+            if (active?.Terminal.IsKeyboardFocusWithin != true) return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (key == Key.Escape && Input.IsKeyboardFocusWithin && active != null && tabDrag == null)
+            {
+                e.Handled = true;
+                active.Terminal.FocusTerminal();
+                return;
+            }
+            if (key == Key.F6 && active?.Terminal.IsKeyboardFocusWithin == true) return;
+        }
         if (Shortcut(sender, e, key)) e.Handled = true;
     }
 
@@ -163,19 +185,31 @@ public partial class MainWindow : Window
         return false;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, int message, nint wParam, nint lParam);
+
     // Native terminal windows do not route all key presses through PreviewKeyDown.
     private void TerminalMessage(ref MSG msg, ref bool handled)
     {
-        const int keyDown = 0x0100, keyUp = 0x0101, systemKeyDown = 0x0104;
+        const int keyDown = 0x0100, keyUp = 0x0101, systemKeyDown = 0x0104, systemKeyUp = 0x0105;
         if (handled || !IsEnabled) return;
         if (msg.message == 0x020A) // WM_MOUSEWHEEL
         {
             handled = RouteWheel(msg);
             return;
         }
-        if (msg.message is not (keyDown or keyUp or systemKeyDown) ||
+        if (msg.message is not (keyDown or keyUp or systemKeyDown or systemKeyUp) ||
             active?.Terminal is not { } pane || !pane.OwnsWindow(msg.hwnd)) return;
         var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
+        if ((key == Key.F10 || key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None) && pane.IsRunning)
+        {
+            // Bypass WPF command focus (F6) and menu navigation (F10).
+            // Retain the native VT/ConPTY translation, including WM_SYSKEY F10.
+            handled = true;
+            SendMessageW(msg.hwnd, msg.message is keyUp or systemKeyUp ? keyUp : keyDown, msg.wParam, msg.lParam);
+            return;
+        }
+        if (msg.message == systemKeyUp) return;
         if (msg.message == keyUp)
         {
             // A handled Tab already supplied a complete keystroke to the terminal.
@@ -188,7 +222,7 @@ public partial class MainWindow : Window
             handled = true;
             return;
         }
-        if (key != Key.F6 && !(key == Key.Escape && tabDrag != null) && Keyboard.Modifiers == ModifierKeys.None) return;
+        if (!(key == Key.Escape && tabDrag != null) && Keyboard.Modifiers == ModifierKeys.None) return;
         handled = Shortcut(this, new RoutedEventArgs(), key);
     }
 
@@ -206,7 +240,7 @@ public partial class MainWindow : Window
             case (shiftCtrl, Key.V): Paste(sender, e); break;
             case (ModifierKeys.Control, Key.Tab): NextTab(sender, e); break;
             case (shiftCtrl, Key.Tab): PreviousTab(sender, e); break;
-            case (ModifierKeys.None, Key.F6): FocusCommands(sender, e); break;
+            case (ModifierKeys.None or ModifierKeys.Control, Key.F6): FocusCommands(sender, e); break;
             default: return false;
         }
         return true;
@@ -226,5 +260,5 @@ public partial class MainWindow : Window
             "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
             "현재 세션은 강조된 탭, 보이는 세션은 분할 화면에 표시된 탭, 모든 세션은 숨겨진 탭까지 포함합니다. 로컬 셸도 대상입니다.\n\n" +
             "실행 중 표시는 셸 또는 SSH 프로세스 상태입니다. 로그인 완료 여부는 터미널에서 확인하세요. 비밀번호는 하단 입력창에 넣지 마세요.\n\n" +
-            "Tab  셸 자동완성      Alt+R  빠른 연결      F6  명령 입력      Ctrl+Tab  탭 전환");
+            "Tab  셸 자동완성      Alt+R  빠른 연결      Ctrl+F6  명령 입력      Ctrl+Tab  탭 전환");
 }

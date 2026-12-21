@@ -40,7 +40,7 @@
       <MenuItem Header="터미널 선택 복사" Click="CopySelection" InputGestureText="Ctrl+Shift+C"/>
       <MenuItem Header="터미널에 붙여넣기" Click="Paste" InputGestureText="Ctrl+Shift+V"/>
       <MenuItem Header="터미널 화면 지우기" Click="ClearTerminal"/>
-      <Separator/><MenuItem Header="명령 입력으로 이동" Click="FocusCommands" InputGestureText="F6"/>
+      <Separator/><MenuItem Header="명령 입력으로 이동" Click="FocusCommands" InputGestureText="Ctrl+F6"/>
      </MenuItem>
      <MenuItem Header="보기(_V)">
       <MenuItem Header="세션 목록" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree" InputGestureText="Ctrl+Shift+B"/>

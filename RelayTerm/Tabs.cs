@@ -208,6 +208,14 @@ public partial class MainWindow
         t.Header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { t.Dot, t.Label, close } };
         EnableTabDrag(t);
         EnableUploads(t);
+        t.Terminal.ClipboardRequested += selection =>
+        {
+            if (IsEnabled && active == t && visible.Contains(t))
+            {
+                if (selection.Length != 0) CopyText(selection);
+                else PasteInto(t);
+            }
+        };
         t.Header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) CloseTab(t); };
         t.Header.ContextMenu = TabMenu(t);
         var dock = new DockPanel();
