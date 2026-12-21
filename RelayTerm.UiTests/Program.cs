@@ -572,6 +572,7 @@ internal static partial class TabTests
         Check(Panes.Count(p => p.IsVisible) == 1, "single layout");
         var dropTargets = Panes.Select(pane => Field(pane, "fileDrop")).ToArray();
         await CheckTerminalFileDrop(Panes.Single(pane => pane.IsVisible));
+        await CheckTerminalTab(Panes.Single(pane => pane.IsVisible));
         try { await CheckThemes(store, file, profiles.ToArray()); }
         finally { if (!Find<MenuItem>("ThemeEnterprise").IsChecked) ChooseTheme("Enterprise"); }
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();

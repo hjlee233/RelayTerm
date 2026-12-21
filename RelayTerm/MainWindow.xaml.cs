@@ -148,9 +148,22 @@ public partial class MainWindow : Window
     // Native terminal windows do not route all key presses through PreviewKeyDown.
     private void TerminalKey(ref MSG msg, ref bool handled)
     {
-        if (handled || msg.message is not (0x0100 or 0x0104) || !IsEnabled ||
-            active?.Terminal.OwnsWindow(msg.hwnd) != true) return;
+        const int keyDown = 0x0100, keyUp = 0x0101, systemKeyDown = 0x0104;
+        if (handled || msg.message is not (keyDown or keyUp or systemKeyDown) || !IsEnabled ||
+            active?.Terminal is not { } pane || !pane.OwnsWindow(msg.hwnd)) return;
         var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
+        if (msg.message == keyUp)
+        {
+            // A handled Tab already supplied a complete keystroke to the terminal.
+            handled = key == Key.Tab && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift;
+            return;
+        }
+        if (msg.message == keyDown && key == Key.Tab && pane.TryTerminalTab(Keyboard.Modifiers))
+        {
+            // Stop before WPF navigation, TranslateMessage and native dispatch.
+            handled = true;
+            return;
+        }
         if (key != Key.F6 && !(key == Key.Escape && tabDrag != null) && Keyboard.Modifiers == ModifierKeys.None) return;
         handled = Shortcut(this, new RoutedEventArgs(), key);
     }

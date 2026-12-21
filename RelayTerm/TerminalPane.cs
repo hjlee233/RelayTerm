@@ -247,6 +247,37 @@ public sealed class TerminalPane : Border, IDisposable
         if (!focusRequested && IsVisible) view!.Focus();
     }
 
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        // Only routed input from this pane can reach this fallback. Text boxes and
+        // dialogs outside the terminal keep their own Tab navigation.
+        if (!e.Handled && e.Key == Key.Tab && TryTerminalTab(e.KeyboardDevice.Modifiers))
+            e.Handled = true;
+        base.OnPreviewKeyDown(e);
+    }
+
+    internal bool TryTerminalTab(ModifierKeys modifiers)
+    {
+        if (!IsVisible || !IsRunning || modifiers is not (ModifierKeys.None or ModifierKeys.Shift))
+            return false;
+
+        bool reverse = modifiers == ModifierKeys.Shift;
+        if (ssh != null)
+        {
+            // SSH.NET takes VT input directly: HT or CSI back-tab.
+            ((ITerminalConnection)ssh).WriteInput(reverse ? "\x1b[Z" : "\t");
+        }
+        else
+        {
+            // Match Win32DirectInputMode: VK_TAB, scan 15, Unicode HT, key down/up,
+            // SHIFT_PRESSED (16) or no modifiers, repeat count 1.
+            ((ITerminalConnection)pty).WriteInput(reverse
+                ? "\x1b[9;15;9;1;16;1_\x1b[9;15;0;0;16;1_"
+                : "\x1b[9;15;9;1;0;1_\x1b[9;15;0;0;0;1_");
+        }
+        return true;
+    }
+
     public void Send(string input)
     {
         if (!IsRunning) throw new InvalidOperationException("실행 중인 세션이 아닙니다.");
