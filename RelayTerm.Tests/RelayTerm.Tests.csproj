@@ -13,6 +13,8 @@
     <Compile Include="../RelayTerm/Profiles.cs" Link="Profiles.cs" />
     <Compile Include="../RelayTerm/PortableKeys.cs" Link="PortableKeys.cs" />
     <Compile Include="../RelayTerm/SessionStore.cs" Link="SessionStore.cs" />
+    <Compile Include="../RelayTerm/ArchiveStore.cs" Link="ArchiveStore.cs" />
+    <Compile Include="../RelayTerm/SessionArchive.cs" Link="SessionArchive.cs" />
     <Compile Include="../RelayTerm/BatchAuth.cs" Link="BatchAuth.cs" />
     <Compile Include="../RelayTerm/Dispatch.cs" Link="Dispatch.cs" />
     <Compile Include="../RelayTerm/MatrixText.cs" Link="MatrixText.cs" />

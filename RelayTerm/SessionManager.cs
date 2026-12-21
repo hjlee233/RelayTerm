@@ -16,7 +16,7 @@ public partial class MainWindow
     {
         try { operation(); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-            or InvalidDataException or InvalidOperationException or NotSupportedException or JsonException)
+            or InvalidDataException or InvalidOperationException or NotSupportedException or JsonException or System.Security.Cryptography.CryptographicException)
         {
             Status.Text = "세션 설정을 처리하지 못했습니다.";
             Alert($"{Status.Text}\n\n{ex.Message}\n\nRelayTerm 설정\n{store.FilePath}");
@@ -154,6 +154,7 @@ public partial class MainWindow
             ActionItem("새 하위 폴더…", () => EditDirectory(null, path)),
             new Separator(),
             BatchMenuItem("하위 세션 인증 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
+            ActionItem("폴더 내보내기…", () => ExportScope([], [path], $"{path}  ·  하위 폴더 전체 내보내기")),
             ActionItem("폴더 편집 및 이동…", () => EditDirectory(path, Path.GetDirectoryName(path) ?? "")),
             ActionItem("폴더 삭제…", () => Remove(path))
         }
@@ -182,6 +183,9 @@ public partial class MainWindow
         var singleActions = menu.Items.Cast<Control>().ToList();
         var batch = BatchMenuItem("인증 일괄 설정…", true);
         menu.Items.Insert(3, batch);
+        var export = new MenuItem { Header = "선택 항목 내보내기…" };
+        export.Click += ExportSelection;
+        menu.Items.Insert(4, export);
         var connect = ConnectMenuItem("각각 새 탭에서 연결", true);
         menu.Items.Insert(0, connect);
         menu.Opened += (_, _) =>

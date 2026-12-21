@@ -192,6 +192,8 @@ internal static partial class TabTests
         Verify("LoginDialog", window, sample, false, null);
         Verify("BatchAuthDialog", window, store, new[] { sample }, "Lab");
         Verify("ImportDialog", "Lab", Array.Empty<Profile>(), new Catalog([sample], []));
+        Verify("ArchiveDialog", store, Array.Empty<Profile>(), new[] { "Lab" }, "Lab", null);
+        Verify("ArchiveDialog", store, Array.Empty<Profile>(), Array.Empty<string>(), "Open", "test.relayterm");
     }
 
     private static async Task CheckFallingDigits(MatrixRain rain, string label)
@@ -548,6 +550,7 @@ internal static partial class TabTests
         Call("FillTree", new object[] { null });
         Check(Find<MenuItem>("ThemeEnterprise").IsChecked, "Enterprise is the default theme");
         CheckThemeIcon(window, "Enterprise");
+        CheckArchiveControls();
         await CheckThemeMenu();
         await CheckMatrixText(file);
         ChooseTheme("Matrix");
@@ -601,6 +604,8 @@ internal static partial class TabTests
         var e = (TreeViewItem)roots[1].Items[0];
         a.IsSelected = true;
         Call("PickSession", e, ModifierKeys.Control);
+        Check(Find<MenuItem>("ExportPicked").IsEnabled && Menu(a.ContextMenu, "선택 항목 내보내기").Visibility == Visibility.Visible,
+              "multiple selected sessions can be exported from the menu and context menu");
         var multi = Menu(a.ContextMenu, "각각 새 탭");
         Check(multi.Visibility == Visibility.Visible && Find<Button>("ConnectSelection").IsEnabled, "multi connect action");
         multi.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

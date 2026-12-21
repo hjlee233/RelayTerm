@@ -13,6 +13,8 @@ internal static partial class Program
             LocalShells, InvalidBundle, PortableKeyLink, PortableKeyMove, PortableMissingKey,
             ConcurrentEdit, ImportKeysAndBackup, AuthRouting, V2Settings, PasswordLifecycle, CheckServerKey,
             BatchPreview, BatchLifecycle, BatchInvalidInputs, BatchStaleRollback,
+            ArchiveSelection, ArchivePrivacy, ArchiveEncryption, ArchiveImportModes,
+            ArchiveUpdateCredentials, ArchiveRollback,
             FirstRunOnly, SessionAndFolderEdits, InvalidEdits, ImportConflicts, CorruptStore,
             PortableSessionMove, MigratePortableLinks,
             MatrixDefaultsAndDigits, MatrixImportAndReset, MatrixInvalidInput,

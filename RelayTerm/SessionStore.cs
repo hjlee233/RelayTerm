@@ -5,7 +5,7 @@ namespace RelayTerm;
 
 internal enum ImportMode { Add, Update, Replace }
 
-internal sealed class SessionStore(string configRoot, bool portable, string? credentialRoot = null)
+internal sealed partial class SessionStore(string configRoot, bool portable, string? credentialRoot = null)
 {
     private sealed record Entry(string Name, string Folder, string Host, int Port, string User, string? Key,
         AuthMode? Auth = null, Guid? CredentialId = null);

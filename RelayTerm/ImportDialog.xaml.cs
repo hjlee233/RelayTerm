@@ -8,10 +8,28 @@ internal partial class ImportDialog : Window
     private readonly int added, matched, removed;
     private readonly bool hasItems, canReplace;
     private ImportMode mode;
+    private bool fromArchive;
 
-    public static ImportMode? Choose(Window owner, string source, IReadOnlyList<Profile> current, Catalog incoming)
+    public static ImportMode? Choose(Window owner, string source, IReadOnlyList<Profile> current, Catalog incoming,
+        SessionArchive? archive = null)
     {
         var dialog = new ImportDialog(source, current, incoming) { Owner = owner, Icon = owner.Icon };
+        if (archive != null)
+        {
+            dialog.fromArchive = true;
+            dialog.Title = "세션 파일 가져오기";
+            dialog.Summary.Text += $"   ·   비밀번호 {archive.Sessions.Count(s => s.Password != null)}개   ·   개인 키 {archive.Keys.Length}개";
+            var paths = current.Select(p => Path.Combine(p.Folder, p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string Label(Profile p)
+            {
+                string user = p.User.Length == 0 ? "" : p.User + "@";
+                string host = p.Host.Contains(':') ? $"[{p.Host}]" : p.Host;
+                return $"{Path.Combine(p.Folder, p.Name)}   ·   {user}{host}:{p.Port}";
+            }
+            dialog.NewItems.ItemsSource = incoming.Profiles.Where(p => !paths.Contains(Path.Combine(p.Folder, p.Name))).Select(Label);
+            dialog.ConflictItems.ItemsSource = incoming.Profiles.Where(p => paths.Contains(Path.Combine(p.Folder, p.Name))).Select(Label);
+            dialog.ModeChanged(dialog.Add, new RoutedEventArgs());
+        }
         return dialog.ShowDialog() == true ? dialog.mode : null;
     }
 
@@ -63,6 +81,10 @@ internal partial class ImportDialog : Window
         {
             ImportMode.Add => $"새 세션 {added}개와 새 폴더(빈 폴더 포함)를 추가합니다. " +
                 $"폴더 경로와 이름이 같은 세션 {matched}개는 기존 설정을 유지합니다.",
+            ImportMode.Update when fromArchive => $"세션 {added}개를 추가하고 같은 경로의 {matched}개를 덮어씁니다. " +
+                "접속 대상과 인증 방식이 같으면 파일에 없는 기존 비밀번호를 유지합니다. 접속 대상이 바뀌면 기존 인증 정보 연결을 해제합니다.",
+            ImportMode.Replace when fromArchive => $"파일에 없는 세션 {removed}개와 폴더를 삭제합니다. " +
+                "같은 경로와 접속 대상에서는 파일에 없는 키 연결과 동일 방식의 비밀번호를 유지합니다. 삭제된 비밀번호는 백업으로 복구할 수 없습니다.",
             ImportMode.Update => $"새 세션 {added}개와 새 폴더를 추가하고 같은 경로의 세션 {matched}개를 덮어씁니다. " +
                 "접속 대상이 같으면 기존 PEM 경로와 인증 설정을 유지합니다.",
             _ => $"현재 목록을 가져온 내용으로 교체합니다. 원본에 없는 세션 {removed}개와 폴더가 삭제됩니다. " +
@@ -78,6 +100,10 @@ internal partial class ImportDialog : Window
     private void Accept(object sender, RoutedEventArgs e)
     {
         if (!hasItems || (mode == ImportMode.Replace && !canReplace)) return;
+        if (fromArchive && mode == ImportMode.Update && matched > 0 &&
+            MessageBox.Show(this, $"{Description.Text}\n\n백업에는 비밀번호가 저장되지 않습니다. 계속할까요?",
+                "세션 업데이트 확인", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
         if (mode == ImportMode.Replace && MessageBox.Show(this,
                 $"{Description.Text}\n\n백업을 만든 뒤 전체 목록을 교체할까요?",
                 "세션 전체 교체 확인", MessageBoxButton.YesNo, MessageBoxImage.Warning,

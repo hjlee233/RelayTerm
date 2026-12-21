@@ -67,6 +67,9 @@
       <MenuItem Header="현재 탭 복제" Click="Duplicate"/>
       <MenuItem Header="종료된 탭 다시 연결" Click="Reconnect"/>
       <Separator/>
+      <MenuItem Header="전체 세션 내보내기…" Click="ExportAll"/>
+      <MenuItem Header="선택 항목 내보내기…" x:Name="ExportPicked" Click="ExportSelection" IsEnabled="False"/>
+      <MenuItem Header="세션 파일 가져오기…" Click="ImportArchive"/>
       <MenuItem Header="외부 설정 가져오기…" Click="ImportFolder"/>
       <MenuItem Header="RelayTerm 설정 정보" Click="ShowImport"/>
      </MenuItem>

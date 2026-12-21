@@ -61,6 +61,7 @@ public partial class MainWindow
             }
             finally { movingFocus = false; }
         }
+        ExportPicked.IsEnabled = current != null;
         EditItem.IsEnabled = DeleteItem.IsEnabled = current != null && picked.Count <= 1;
         var folder = current?.Tag as string;
         int count = folder == null ? picked.Count : store.Profiles.Count(p => SessionStore.Under(p.Folder, folder));
