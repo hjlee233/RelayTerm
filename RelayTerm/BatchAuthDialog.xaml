@@ -109,6 +109,7 @@
                   <ComboBoxItem Content="공개 키"/>
                   <ComboBoxItem Content="키보드 대화형"/>
                   <ComboBoxItem Content="연결할 때 선택"/>
+                  <ComboBoxItem Content="PEM 키 (내장 SSH)"/>
                 </ComboBox>
                 <TextBlock Grid.Row="1" Text="사용자 이름" Style="{StaticResource Caption}"/>
                 <ComboBox x:Name="UserChoice" Grid.Row="1" Grid.Column="1" SelectedIndex="0"

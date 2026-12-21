@@ -104,6 +104,7 @@ internal partial class SessionDialog : Window
                 null or AuthMode.Ask => AskOnConnect,
                 AuthMode.Password => ByPassword,
                 AuthMode.PublicKey => ByKey,
+                AuthMode.IntegratedKey => ByIntegratedKey,
                 AuthMode.Interactive => ByPrompt,
                 _ => Automatic
             };
@@ -123,6 +124,7 @@ internal partial class SessionDialog : Window
     }
 
     private AuthMode Authentication => AuthChoice.SelectedItem == ByPassword ? AuthMode.Password
+        : AuthChoice.SelectedItem == ByIntegratedKey ? AuthMode.IntegratedKey
         : AuthChoice.SelectedItem == ByKey ? AuthMode.PublicKey
         : AuthChoice.SelectedItem == ByPrompt ? AuthMode.Interactive
         : AuthChoice.SelectedItem == AskOnConnect ? AuthMode.Ask : AuthMode.Auto;
@@ -136,10 +138,10 @@ internal partial class SessionDialog : Window
     {
         bool password = Authentication == AuthMode.Password;
         PasswordFields.Visibility = password ? Visibility.Visible : Visibility.Collapsed;
-        bool usesKey = Authentication is AuthMode.Auto or AuthMode.PublicKey or AuthMode.Ask;
+        bool usesKey = Authentication is AuthMode.Auto or AuthMode.PublicKey or AuthMode.IntegratedKey or AuthMode.Ask;
         KeyFields.Visibility = usesKey || originalKey != null || !string.IsNullOrWhiteSpace(Identity.Text)
             ? Visibility.Visible : Visibility.Collapsed;
-        KeyLabel.Text = usesKey ? "PEM 개인 키 (선택)" : "PEM 개인 키 (현재 인증 방식에서는 사용 안 함)";
+        KeyLabel.Text = Authentication == AuthMode.IntegratedKey ? "PEM 개인 키 (필수)" : usesKey ? "PEM 개인 키 (선택)" : "PEM 개인 키 (현재 인증 방식에서는 사용 안 함)";
         ForgetPassword.IsEnabled = SavePassword.IsChecked == true || (original?.CredentialId != null && !savedPassword && !forgetRequested);
         UserLabel.Text = password ? "사용자 이름 (필수)" : "사용자 이름 (선택)";
         if (!password || SavePassword.IsChecked != true) Secret.Clear();
@@ -160,6 +162,7 @@ internal partial class SessionDialog : Window
             AuthMode.Interactive => "접속한 서버의 요청에 따라 터미널에서 비밀번호나 인증 코드를 입력합니다.",
             _ when originalKey != null && Identity.Text == originalKey && !Profile.LocalKeyExists(originalKey) =>
                 "기존 키를 찾을 수 없습니다. 경로를 유지하거나 다른 파일을 선택하세요.",
+            AuthMode.IntegratedKey => "지정한 키로 직접 연결합니다. Linux 탭별 경로 조회를 지원하며 OpenSSH 설정과 에이전트는 사용하지 않습니다.",
             AuthMode.PublicKey => "공개 키로만 인증합니다. 파일을 지정하지 않으면 OpenSSH 기본 키와 SSH 에이전트를 사용합니다.",
             AuthMode.Ask => "연결할 때마다 인증 방식을 선택합니다. 개인 키를 지정해 두면 키 인증에 사용할 수 있습니다.",
             _ => "개인 키 파일의 경로만 저장합니다. 비워 두면 OpenSSH 기본 인증을 사용합니다."
@@ -264,6 +267,11 @@ internal partial class SessionDialog : Window
                 return;
             }
             string? key = string.IsNullOrWhiteSpace(Identity.Text) ? null : Identity.Text.Trim();
+            if (Authentication == AuthMode.IntegratedKey && key == null)
+            {
+                Reject(Identity, "내장 SSH에 사용할 PEM 개인 키를 선택하세요.");
+                return;
+            }
             if (key != null && key != originalKey && !Profile.LocalKeyExists(key))
             {
                 Reject(Identity, "로컬 드라이브에 있는 개인 키 파일의 전체 경로를 입력하거나 선택하세요.");

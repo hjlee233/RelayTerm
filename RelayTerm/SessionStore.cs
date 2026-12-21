@@ -336,7 +336,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
                 var original = mode == ImportMode.Replace ? Profiles.FirstOrDefault(x =>
                     Names.Equals(x.Folder, p.Folder) && Names.Equals(x.Name, p.Name) && x.SameTarget(p)) : null;
                 profiles.Add(original?.Identity != null ? p with { Identity = original.Identity,
-                    Auth = original.Auth == AuthMode.PublicKey ? AuthMode.PublicKey : AuthMode.Auto } : p);
+                    Auth = original.Auth is AuthMode.PublicKey or AuthMode.IntegratedKey ? original.Auth : AuthMode.Auto } : p);
             }
             else if (mode == ImportMode.Update)
             {

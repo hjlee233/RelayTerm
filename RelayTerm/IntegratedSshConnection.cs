@@ -10,7 +10,7 @@ using Renci.SshNet.Common;
 namespace RelayTerm;
 
 // One instance owns one authentication attempt and the caller's UTF-8 buffer.
-internal sealed class PasswordConnection(Profile profile, byte[] password, Func<string, string, bool> verify,
+internal sealed class IntegratedSshConnection(Profile profile, byte[] secret, Func<string, string, bool> verify,
     Action<byte[]>? authenticated = null)
     : ITerminalConnection, IDisposable
 {
@@ -18,10 +18,13 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
     private readonly Channel<Input> inputs = Channel.CreateUnbounded<Input>(new() { SingleReader = true });
     private readonly CancellationTokenSource stop = new();
     private int started;
+    private volatile Renci.SshNet.SshClient? transport;
+    private readonly SemaphoreSlim probeSlot = new(1, 1);
     private volatile bool connected;
     private volatile bool rejected;
 
     public bool Running => connected && !stop.IsCancellationRequested;
+    internal Action<string>? ObserveInput { get; set; }
     public event EventHandler? Ready;
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
@@ -36,7 +39,9 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
                 stop.Token.ThrowIfCancellationRequested();
                 profile.Validate();
                 string user = profile.User.Length > 0 ? profile.User : Environment.UserName;
-                using var auth = new PasswordAuthenticationMethod(user, password);
+                using var key = profile.Auth == AuthMode.IntegratedKey ? LoadKey() : null;
+                using AuthenticationMethod auth = key == null ? new PasswordAuthenticationMethod(user, secret)
+                    : new PrivateKeyAuthenticationMethod(user, key);
                 var info = new ConnectionInfo(profile.Host, profile.Port, user, auth);
                 using var client = new Renci.SshNet.SshClient(info);
                 client.HostKeyReceived += CheckKey;
@@ -44,14 +49,15 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
                 {
                     await client.ConnectAsync(stop.Token);
                     stop.Token.ThrowIfCancellationRequested();
-                    authenticated?.Invoke(password);
+                    authenticated?.Invoke(secret);
                 }
-                finally { CryptographicOperations.ZeroMemory(password); }
+                finally { CryptographicOperations.ZeroMemory(secret); }
 
                 stop.Token.ThrowIfCancellationRequested();
                 using var shell = client.CreateShellStream("xterm-256color",
                     (uint)Math.Max(1, columns), (uint)Math.Max(1, rows), 0, 0, 16384);
                 stop.Token.ThrowIfCancellationRequested();
+                transport = client;
                 connected = true;
                 Ready?.Invoke(this, EventArgs.Empty);
                 await PumpAsync(shell);
@@ -63,7 +69,9 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
             }
             catch (SshAuthenticationException)
             {
-                throw new SshAuthenticationException("SSH 암호 인증에 실패했습니다.");
+                throw new SshAuthenticationException(profile.Auth == AuthMode.IntegratedKey
+                    ? "PEM 키 인증에 실패했습니다. 사용자 이름, 키 파일과 키 암호를 확인하세요."
+                    : "비밀번호 인증에 실패했습니다. 사용자 이름과 비밀번호를 확인하세요.");
             }
             catch (SshOperationTimeoutException)
             {
@@ -79,12 +87,69 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
             }
             finally
             {
+                transport = null;
                 connected = false;
-                CryptographicOperations.ZeroMemory(password);
+                CryptographicOperations.ZeroMemory(secret);
                 inputs.Writer.TryComplete();
                 while (inputs.Reader.TryRead(out _)) { }
             }
         });
+    }
+
+    // Group connection prompts run before the tabs start. Ask for encrypted
+    // or missing keys there, so background tabs cannot miss a retry dialog.
+    internal static bool NeedsKeyPrompt(Profile profile)
+    {
+        if (profile.Auth != AuthMode.IntegratedKey) return false;
+        if (profile.Identity == null || !Profile.LocalKeyExists(profile.Identity)) return true;
+        try
+        {
+            using var key = new PrivateKeyFile(profile.Identity);
+            return false;
+        }
+        catch (Exception ex) when (ex is SshException or CryptographicException or ArgumentException or
+            FormatException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
+    private PrivateKeyFile LoadKey()
+    {
+        if (profile.Identity == null || !Profile.LocalKeyExists(profile.Identity))
+            throw new SshAuthenticationException("사용할 수 있는 로컬 PEM 파일이 없습니다.");
+        try
+        {
+            return new PrivateKeyFile(profile.Identity, secret.Length == 0 ? null : Encoding.UTF8.GetString(secret));
+        }
+        catch (Exception ex) when (ex is SshException or CryptographicException or ArgumentException or FormatException)
+        {
+            throw new SshAuthenticationException("키 파일을 열 수 없습니다.");
+        }
+    }
+
+    // Never type into the PTY or open another login. The exec request shares
+    // this tab's SSH transport and is independent of the interactive stream.
+    internal async Task<string?> ProbeDirectoryAsync(CancellationToken token)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
+        var cancel = linked.Token;
+        await probeSlot.WaitAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            // SSH.NET can synchronously wait for a channel during ExecuteAsync.
+            return await Task.Run(async () =>
+            {
+                var client = transport;
+                if (client == null || !Running) return null;
+                using var command = client.CreateCommand(LinuxDirectoryProbe.Command.ReplaceLineEndings("\n"));
+                command.CommandTimeout = TimeSpan.FromSeconds(3);
+                await command.ExecuteAsync(cancel).ConfigureAwait(false);
+                if (command.ExitStatus != 0 || !Running || cancel.IsCancellationRequested) return null;
+                return LinuxDirectoryProbe.Parse(command.Result);
+            }, cancel).ConfigureAwait(false);
+        }
+        finally { probeSlot.Release(); }
     }
 
     private void CheckKey(object? sender, HostKeyEventArgs e)
@@ -151,6 +216,7 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
     public void ClearScreen() => Emit("\x1b[H\x1b[2J\x1b[3J");
     public void Send(string input)
     {
+        ObserveInput?.Invoke(input);
         if (!Running || !inputs.Writer.TryWrite(new Input(input)))
             throw new InvalidOperationException("실행 중인 SSH 세션이 아닙니다.");
     }
@@ -159,6 +225,7 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
     void ITerminalConnection.Start() => Emit("\x1b[?9001l");
     void ITerminalConnection.WriteInput(string data)
     {
+        ObserveInput?.Invoke(data);
         if (Running) inputs.Writer.TryWrite(new Input(data));
     }
 
@@ -170,7 +237,7 @@ internal sealed class PasswordConnection(Profile profile, byte[] password, Func<
     void ITerminalConnection.Close() => Dispose();
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref started, 1) == 0) CryptographicOperations.ZeroMemory(password);
+        if (Interlocked.Exchange(ref started, 1) == 0) CryptographicOperations.ZeroMemory(secret);
         _ = stop.CancelAsync();
         inputs.Writer.TryComplete();
     }

@@ -81,6 +81,7 @@ internal partial class BatchAuthDialog : Window
     {
         AuthMode.Password => "비밀번호",
         AuthMode.PublicKey => "공개 키",
+        AuthMode.IntegratedKey => "PEM 키 (내장 SSH)",
         AuthMode.Interactive => "키보드 대화형",
         AuthMode.Ask => "연결할 때 선택",
         _ => "자동"
@@ -146,7 +147,7 @@ internal partial class BatchAuthDialog : Window
         AuthMode? auth = AuthChoice.SelectedIndex switch
         {
             1 => AuthMode.Auto, 2 => AuthMode.Password, 3 => AuthMode.PublicKey,
-            4 => AuthMode.Interactive, 5 => AuthMode.Ask, _ => null
+            4 => AuthMode.Interactive, 5 => AuthMode.Ask, 6 => AuthMode.IntegratedKey, _ => null
         };
         string? user = UserChoice.SelectedIndex switch { 1 => User.Text.Trim(), 2 => "", _ => null };
         if (UserChoice.SelectedIndex == 1 && user == "")
@@ -184,6 +185,12 @@ internal partial class BatchAuthDialog : Window
         }
         var changes = new BatchAuth(auth, user, password, key, path) { Sftp = transfer };
         var preview = targets.Select(changes.Preview).ToArray();
+        if ((auth == AuthMode.IntegratedKey || key == BatchAction.Clear) &&
+            preview.Any(p => p.Auth == AuthMode.IntegratedKey && p.Identity == null))
+        {
+            Reject(KeyChoice, "내장 SSH 공개 키 인증을 사용할 세션마다 PEM 키가 필요합니다.");
+            return;
+        }
         int missing = preview.Count(p => p.Auth == AuthMode.Password && string.IsNullOrWhiteSpace(p.User));
         if (missing != 0)
         {

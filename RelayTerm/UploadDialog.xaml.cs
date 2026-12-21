@@ -11,6 +11,8 @@ namespace RelayTerm;
 internal partial class UploadDialog : Window
 {
     private readonly Profile target;
+    private readonly UploadLocation initialLocation;
+    private readonly Func<CancellationToken, Task<bool>> verifyPath;
     private readonly Func<string, string, bool> verify;
     private readonly Action<SftpSettings> remember;
     private readonly SftpSession session;
@@ -25,12 +27,15 @@ internal partial class UploadDialog : Window
     private bool closing, completed;
     public bool Busy => pending != null;
 
-    public UploadDialog(Profile profile, string[] files, string? reported, SftpSession session,
-        Func<string, string, bool> verify, Action<SftpSettings> remember)
+    public UploadDialog(Profile profile, string[] files, UploadLocation location, SftpSession session,
+        Func<string, string, bool> verify, Action<SftpSettings> remember, bool savedSession,
+        Func<CancellationToken, Task<bool>> verifyPath)
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height * 0.93;
         target = profile;
+        initialLocation = location;
+        this.verifyPath = verifyPath;
         this.verify = verify;
         this.remember = remember;
         this.session = session;
@@ -54,17 +59,17 @@ internal partial class UploadDialog : Window
             SecretRow.Visibility = ShowIf(Method.SelectedItem != Stored);
             SecretLabel.Text = key ? "키 암호 (선택)" : "비밀번호";
         };
-        Method.SelectedItem = saved ? Stored : settings.UseSshAuth && profile.Identity != null && profile.Auth is AuthMode.PublicKey or AuthMode.Auto ? KeyFile : Manual;
+        Method.SelectedItem = saved ? Stored : settings.UseSshAuth && profile.Identity != null && profile.Auth is AuthMode.PublicKey or AuthMode.IntegratedKey or AuthMode.Auto ? KeyFile : Manual;
         ShowLogin();
-        string proposed = RemoteDirectory.Resolve(settings, reported);
-        bool current = settings.PreferCurrent && reported == proposed;
-        Destination.Text = proposed;
+        bool current = location.Source is PathSource.Shell or PathSource.Linux;
+        Destination.Text = location.Path;
         DefaultFolder.Text = settings.Folder;
         HideNext.IsChecked = settings.HideDialog;
         string conflict = settings.Conflict switch { SftpConflict.Skip => "건너뜁니다.", SftpConflict.Replace => "자동으로 덮어씁니다.", _ => "교체 전에 확인합니다." };
-        Policy.Text = (settings.PreferCurrent ? "셸이 경로를 알리지 않으면 기본 폴더를 사용합니다. " : "기본 폴더를 우선 사용합니다. ") +
-            "같은 이름의 파일은 " + conflict + "\n성공 후 설정을 " + (profile.IsQuick ? "이 탭에만" : "세션에") + " 적용합니다.";
-        SourceLabel.Text = current ? "셸이 알린 경로" : proposed == "~" ? "SFTP 홈" : "SFTP 기본 폴더";
+        Policy.Text = (location.Confirm ? "현재 경로를 확인할 수 없어 기본 폴더를 표시합니다. 전송 전에 경로를 확인하세요. " : "") +
+            "같은 이름의 파일은 " + conflict + "\n성공 후 설정을 " + (savedSession ? "세션에" : "이 탭에만") + " 적용합니다.";
+        SourceLabel.Text = location.Label;
+        if (location.Confirm) SourceLabel.SetResourceReference(ForegroundProperty, "Danger");
         Destination.CaretIndex = Destination.Text.Length;
         Destination.TextChanged += (_, _) =>
         {
@@ -273,6 +278,12 @@ internal partial class UploadDialog : Window
                 ProgressChanged?.Invoke(Feedback.Text, null);
                 return;
             }
+            if (background && !await verifyPath(token))
+            {
+                token.ThrowIfCancellationRequested();
+                throw new IOException("작업 폴더가 바뀌었거나 다시 확인할 수 없습니다. 전송 경로를 확인하세요.");
+            }
+            token.ThrowIfCancellationRequested();
             Feedback.Text = "업로드 준비 중…";
             timer.Restart();
             var progress = new Progress<UploadProgress>(p =>
@@ -296,7 +307,10 @@ internal partial class UploadDialog : Window
                 return answer switch { MessageBoxResult.Yes => OverwriteChoice.Replace,
                     MessageBoxResult.No => OverwriteChoice.Skip, _ => OverwriteChoice.Cancel };
             });
-            await Task.Run(() => UploadTransfer.RunAsync(client, plan, destination, progress, Conflict, token));
+            bool detected = initialLocation.Source is PathSource.Shell or PathSource.Linux &&
+                destination == initialLocation.Path;
+            await Task.Run(() => UploadTransfer.RunAsync(client, plan, destination, progress, Conflict, token,
+                requireExistingRoot: detected));
             completed = true;
             Bar.Value = 1;
             Feedback.Text = $"완료   ·   파일 {plan.FileCount - skipped:N0}개 전송   ·   {skipped:N0}개 건너뜀";

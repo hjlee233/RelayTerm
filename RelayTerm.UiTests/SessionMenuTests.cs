@@ -115,6 +115,25 @@ internal static partial class TabTests
               before.SequenceEqual(File.ReadAllBytes(file)) && tree.SelectedItem == first && Headers.Length == 0,
               "cancel preserves both profiles, folders, saved data, selection and tabs");
 
+        var login = (Window)typeof(MainWindow).Assembly.GetType("RelayTerm.LoginDialog", true)
+            .GetConstructors(Flags).Single().Invoke(new object[] { window, key with { Auth = AuthMode.IntegratedKey }, true, null });
+        try
+        {
+            var choice = (ComboBox)login.FindName("Choice");
+            var secret = (PasswordBox)login.FindName("Secret");
+            var rememberSecret = (CheckBox)login.FindName("SavePassword");
+            Check(choice.SelectedItem == login.FindName("IntegratedKey") &&
+                rememberSecret.Visibility == Visibility.Collapsed &&
+                ((StackPanel)login.FindName("PasswordFields")).Visibility == Visibility.Visible,
+                "PEM passphrase is prompted without a password storage checkbox");
+            secret.Password = "test-only";
+            choice.SelectedIndex = (int)AuthMode.Password;
+            using var cleared = secret.SecurePassword;
+            Check(cleared.Length == 0 && rememberSecret.Visibility == Visibility.Visible,
+                "switching authentication never passes the key passphrase to password login");
+        }
+        finally { login.Close(); }
+
         // Exercise the dialog result in isolation so SaveAndConnect never initiates a connection.
         var type = typeof(MainWindow).Assembly.GetType("RelayTerm.SessionDialog", true);
         foreach (var action in new[] { "Save", "SaveAndConnect" })
@@ -125,6 +144,13 @@ internal static partial class TabTests
             {
                 try
                 {
+                    if (action == "SaveAndConnect")
+                    {
+                        ((ComboBox)dialog.FindName("AuthChoice")).SelectedItem = dialog.FindName("ByIntegratedKey");
+                        Check(((StackPanel)dialog.FindName("KeyFields")).IsVisible &&
+                            !((StackPanel)dialog.FindName("PasswordFields")).IsVisible,
+                            "built-in key mode retains PEM controls and hides password storage");
+                    }
                     ((TextBox)dialog.FindName("Port")).Text = "invalid";
                     var sftp = (TabItem)dialog.FindName("SftpTab");
                     sftp.IsSelected = true;
@@ -142,6 +168,7 @@ internal static partial class TabTests
             save.Task.GetAwaiter().GetResult();
             Check(accepted == true && Field(dialog, "result") is Profile saved && saved.Port == 2233 &&
                 saved.Sftp.Folder == "~/upload" && saved.Identity == key.Identity &&
+                saved.Auth == (action == "Save" ? AuthMode.PublicKey : AuthMode.IntegratedKey) &&
                 (bool)Field(dialog, "connectAfterSave") == (action == "SaveAndConnect"),
                 action + " applies SSH and SFTP together and preserves the existing key");
         }

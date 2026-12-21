@@ -12,11 +12,13 @@ namespace RelayTerm;
 public sealed class TerminalPane : Border, IDisposable
 {
     private readonly string commandLine;
-    private readonly PasswordConnection? ssh;
+    private readonly IntegratedSshConnection? ssh;
     internal event EventHandler? AuthenticationFailed;
     internal event Action<string[]>? FilesDropped;
     internal event Action<bool>? FileDragChanged;
+    internal RemoteDirectory Directory { get; } = new();
     internal event Action<string>? OutputObserved;
+    internal Func<CancellationToken, Task<string?>>? DirectoryProbe { get; set; }
     internal Func<bool>? CanDropFiles { get; set; }
     private readonly TerminalFileDrop fileDrop;
     private readonly SessionPty pty = new();
@@ -36,6 +38,7 @@ public sealed class TerminalPane : Border, IDisposable
     public TerminalPane(string commandLine)
     {
         this.commandLine = commandLine;
+        pty.ObserveInput = Directory.ObserveInput;
         fileDrop = new TerminalFileDrop(this,
             () => IsVisible && IsRunning && FilesDropped != null && CanDropFiles?.Invoke() == true,
             dragging => FileDragChanged?.Invoke(dragging),
@@ -57,7 +60,12 @@ public sealed class TerminalPane : Border, IDisposable
         PreviewMouseDown += Activate;
     }
 
-    internal TerminalPane(PasswordConnection connection) : this("") => ssh = connection;
+    internal TerminalPane(IntegratedSshConnection connection) : this("")
+    {
+        ssh = connection;
+        connection.ObserveInput = Directory.ObserveInput;
+        DirectoryProbe = connection.ProbeDirectoryAsync;
+    }
 
     private void Activate(object sender, RoutedEventArgs e)
     {
@@ -132,11 +140,11 @@ public sealed class TerminalPane : Border, IDisposable
                     await ssh.RunAsync(columns, rows);
                     if (!disposed) SetState("종료");
                 }
-                catch (Renci.SshNet.Common.SshAuthenticationException)
+                catch (Renci.SshNet.Common.SshAuthenticationException ex)
                 {
                     if (!disposed)
                     {
-                        ShowError(new InvalidOperationException("비밀번호 인증에 실패했습니다. 계정과 인증 방식을 확인하세요."));
+                        ShowError(ex);
                         AuthenticationFailed?.Invoke(this, EventArgs.Empty);
                     }
                 }
@@ -282,7 +290,11 @@ public sealed class TerminalPane : Border, IDisposable
     {
         if (!IsRunning) throw new InvalidOperationException("실행 중인 세션이 아닙니다.");
         if (ssh != null) ssh.Send(input);
-        else pty.WriteToTerm(input);
+        else
+        {
+            Directory.ObserveInput(input);
+            pty.WriteToTerm(input);
+        }
     }
 
     public string SelectedText() => !disposed && view?.IsLoaded == true ? view.GetSelectedText() ?? "" : "";
@@ -374,6 +386,7 @@ public sealed class TerminalPane : Border, IDisposable
     // wait for process exit, close the pseudoconsole and unblock the reader.
     private sealed class SessionPty : TermPTY, ITerminalConnection
     {
+        public Action<string>? ObserveInput { get; set; }
         public volatile bool Running;
         void ITerminalConnection.Start() { }
 
@@ -394,6 +407,7 @@ public sealed class TerminalPane : Border, IDisposable
         void ITerminalConnection.WriteInput(string data)
         {
             if (!Running) return;
+            ObserveInput?.Invoke(data);
             try { WriteToTerm(data); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { Stop(); }
         }

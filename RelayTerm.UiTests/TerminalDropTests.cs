@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using RelayTerm;
@@ -21,50 +22,134 @@ internal static partial class TabTests
         // Exercise the real tab callbacks with a test CMD standing in for SSH.
         // Cancel at the preview, before authentication or a network connection.
         var active = Field(window, "active");
-        var tab = TabOrder().First(t => t != active);
+        if (TabOrder().Where(t => t != active).ToArray() is not [var tab, var other])
+            throw new Exception("Expected two inactive split tabs");
         var prop = tab.GetType().GetProperty("Profile", Flags);
         var original = prop.GetValue(tab);
-        var pane = (TerminalPane)tab.GetType().GetProperty("Terminal", Flags).GetValue(tab);
-        Check(!Find<System.Windows.Controls.MenuItem>("UploadMenu").IsEnabled, "local upload menu disabled");
-        prop.SetValue(tab, new Profile("drop-preview", "", ShellKind.Ssh, "example.invalid", 2222, "demo")
-            { Sftp = new SftpSettings("~/configured") });
-        Call("EnableUploads", tab);
+        var secondOriginal = prop.GetValue(other);
+        var terminal = tab.GetType().GetProperty("Terminal", Flags);
+        var pane = (TerminalPane)terminal.GetValue(tab);
+        var second = (TerminalPane)terminal.GetValue(other);
+        var probe = typeof(TerminalPane).GetProperty("DirectoryProbe", Flags);
+        Check(pane != second && pane.IsVisible && second.IsVisible && pane.IsRunning && second.IsRunning,
+            "two distinct live split panes are visible");
+        Check(!Find<MenuItem>("UploadMenu").IsEnabled, "local upload menu disabled");
+        var profile = new Profile("drop-preview", "", ShellKind.Ssh, "example.invalid", 2222, "demo")
+            { Sftp = new SftpSettings("~/configured") };
         var dialogs = (System.Collections.IDictionary)Field(window, "uploads");
+        async Task<Window> Preview(object target, string path)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (dialogs[target] is Window d && !(bool)d.GetType().GetProperty("Busy").GetValue(d))
+                {
+                    Check(d.IsVisible && ((TextBox)d.FindName("Destination")).Text == path &&
+                          ((Button)d.FindName("Send")).IsEnabled && Field(d, "connection") == null,
+                          $"review {path} without connecting");
+                    return d;
+                }
+                await Task.Delay(30);
+            }
+            throw new TimeoutException("Missing upload preview for " + path);
+        }
+
+        void SetProbe(TerminalPane target, Func<CancellationToken, Task<string>> query) => probe.SetValue(target, query);
+        static void Drop(TerminalPane target, Func<bool> started)
+        {
+            var enter = (Action<bool>)Field(target, "FileDragChanged");
+            enter(true);
+            Check(started(), "directory lookup starts on drag entry");
+            enter(false);
+            ((Action<string[]>)Field(target, "FilesDropped"))([Log]);
+        }
         try
         {
+            foreach (var target in new[] { tab, other })
+            {
+                prop.SetValue(target, profile);
+                Call("EnableUploads", target);
+            }
+            // Resolve two first drops in reverse order on the same saved endpoint.
+            var firstPath = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondPath = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int firstCalls = 0, secondCalls = 0;
+            SetProbe(pane, ct => { firstCalls++; return firstPath.Task.WaitAsync(ct); });
+            SetProbe(second, ct => { secondCalls++; return secondPath.Task.WaitAsync(ct); });
+            Drop(pane, () => firstCalls == 1);
+            Drop(second, () => secondCalls == 1);
+            Check(dialogs.Count == 0 && firstCalls == 1 && secondCalls == 1,
+                "each split tab awaits its own first directory probe");
+            secondPath.SetResult("/srv/second");
+            var later = await Preview(other, "/srv/second");
+            Check(!dialogs.Contains(tab), "second result cannot unblock the first tab");
+            firstPath.SetResult("/srv/first");
+            var earlier = await Preview(tab, "/srv/first");
+            Check(dialogs.Count == 2 && dialogs[other] == later && firstCalls == 1 && secondCalls == 1,
+                "out-of-order replies remain attached to their original tabs");
+            later.Close();
+            earlier.Close();
+
+            prop.SetValue(other, profile with { Sftp = profile.Sftp with { HideDialog = true } });
+            SetProbe(second, _ => { secondCalls++; return Task.FromResult<string>(null); });
+            Drop(second, () => secondCalls == 2);
+            var fallback = await Preview(other, "~/configured");
+            Check(((TextBlock)fallback.FindName("SourceLabel")).Text.Contains("경로 미확인") &&
+                  ((CheckBox)fallback.FindName("HideNext")).IsChecked == true,
+                  "unknown current path requires manual review despite the saved automatic preference");
+            fallback.Close();
+            static bool Eligible(TerminalPane target) =>
+                ((Func<bool>)typeof(TerminalPane).GetProperty("CanDropFiles", Flags).GetValue(target))();
+            Check(dialogs.Count == 0 && second.IsRunning && Eligible(second), "cancel releases the pending drop");
+
             var hover = (Action<bool>)Field(pane, "FileDragChanged");
             var report = (Action<string>)Field(pane, "OutputObserved");
+            SetProbe(pane, null);
             hover(true);
-            Check(Find<System.Windows.Controls.TextBlock>("Status").Text.Contains("~/configured"),
-                "drag previews configured fallback when shell reports no directory");
+            Check(Find<TextBlock>("Status").Text.Contains("~/configured"),
+                "drag previews the configured fallback when no probe or OSC is available");
             hover(false);
+            SetProbe(pane, _ => { firstCalls++; return Task.FromResult("/srv/stale"); });
             report("\x1b]7;file:///tmp/incoming\a");
             hover(true);
-            Check(Find<System.Windows.Controls.TextBlock>("Status").Text.Contains("/tmp/incoming"),
+            Check(Find<TextBlock>("Status").Text.Contains("/tmp/incoming"),
                 "drag previews the target pane's reported path");
             // The queued drop must use what was displayed, even after more output.
             hover(false);
             report("\x1b]7;file:///tmp/changed\a");
             var drop = (Action<string[]>)Field(pane, "FilesDropped");
             drop([Log]);
-            var dialog = (Window)dialogs[tab];
-            for (int i = 0; i < 80 && (bool)dialog.GetType().GetProperty("Busy").GetValue(dialog); i++)
-                await Task.Delay(30);
-            Check(dialog.IsVisible && Field(window, "active") == active && dialogs.Count == 1 &&
-                  ((System.Windows.Controls.TextBlock)dialog.FindName("Address")).Text.Contains("example.invalid:2222") &&
-                  ((System.Windows.Controls.TextBox)dialog.FindName("Destination")).Text == "/tmp/incoming",
-                  "preview targets inactive split pane and its OSC path");
-            Check(((System.Windows.Controls.TextBox)dialog.FindName("DefaultFolder")).Text == "~/configured" &&
-                  ((System.Windows.Controls.CheckBox)dialog.FindName("HideNext")).IsChecked != true,
+            var dialog = await Preview(tab, "/tmp/incoming");
+            Check(firstCalls == 1 && Field(window, "active") == active && dialogs.Count == 1 &&
+                  ((TextBlock)dialog.FindName("Address")).Text.Contains("example.invalid:2222"),
+                  "inactive pane's captured OSC path takes precedence without another probe");
+            Check(((TextBox)dialog.FindName("DefaultFolder")).Text == "~/configured" &&
+                  ((CheckBox)dialog.FindName("HideNext")).IsChecked != true,
                   "detected path does not change default or enable automatic transfers");
-            Check(((System.Windows.Controls.Button)dialog.FindName("Send")).IsEnabled &&
-                  Field(dialog, "connection") == null, "upload waits for confirmation without connecting");
             drop([Log]);
             Check(dialogs.Count == 1 && dialogs[tab] == dialog, "one upload per tab");
             dialog.Close();
             Check(dialogs.Count == 0 && pane.IsRunning, "preview cancel keeps terminal alive");
+
+            // Run the tab-close cleanup without removing the CMD used by subsequent split tests.
+            var late = new TaskCompletionSource<string>();
+            CancellationToken pending = default;
+            SetProbe(second, ct => { pending = ct; return late.Task; });
+            Drop(second, () => pending.CanBeCanceled);
+            Check(!Eligible(second) && Eligible(pane) && !pending.IsCancellationRequested,
+                "pending probe reserves only its tab");
+            Call("EndUpload", other);
+            late.SetResult("/srv/too-late");
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(pending.IsCancellationRequested && dialogs.Count == 0,
+                "ending the session cancels the probe and discards its late response");
         }
-        finally { prop.SetValue(tab, original); }
+        finally
+        {
+            probe.SetValue(pane, null);
+            probe.SetValue(second, null);
+            prop.SetValue(tab, original);
+            prop.SetValue(other, secondOriginal);
+        }
     }
 
     private static async Task CheckTerminalFileDrop(TerminalPane pane)

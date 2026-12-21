@@ -29,7 +29,7 @@ internal sealed class SftpSession : IDisposable
         bound = target;
     }
 
-    // SSH.NET supplies this buffer only after a successful password login. Protect
+    // SSH.NET supplies this buffer only after a successful login. Protect
     // it before the SSH worker clears it. A failed cache just means asking again.
     public void RememberLogin(Profile profile, byte[] password)
     {
@@ -37,7 +37,9 @@ internal sealed class SftpSession : IDisposable
         Bind(profile);
         try
         {
-            protectedSecret = ProtectedData.Protect(password, null, DataProtectionScope.CurrentUser);
+            if (password.Length > 0)
+                protectedSecret = ProtectedData.Protect(password, null, DataProtectionScope.CurrentUser);
+            if (profile.Auth == AuthMode.IntegratedKey) keyPath = profile.Identity;
             Login = profile.User.Length == 0 ? Environment.UserName : profile.User;
         }
         catch (CryptographicException) { Reset(); }

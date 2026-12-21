@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace RelayTerm;
 
 public enum ShellKind { Ssh, PowerShell, Cmd }
-public enum AuthMode { Auto, Password, PublicKey, Interactive, Ask }
+public enum AuthMode { Auto, Password, PublicKey, Interactive, Ask, IntegratedKey }
 public enum SftpConflict { Ask, Skip, Replace }
 
 public sealed record SftpSettings(string Folder = "~", bool PreferCurrent = true, bool HideDialog = false,
@@ -81,6 +81,8 @@ public sealed record Profile(string Name, string Folder, ShellKind Kind, string 
         Regex.IsMatch(host, @"\A[0-9a-fA-F:.]+(%[0-9]+)?\z") &&
         IPAddress.TryParse(host, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6;
 
+    internal bool UsesIntegratedSsh => Auth is AuthMode.Password or AuthMode.IntegratedKey;
+
     internal void Validate()
     {
         if (Port is < 1 or > 65535)
@@ -129,7 +131,7 @@ public sealed record Profile(string Name, string Folder, ShellKind Kind, string 
         if (Kind == ShellKind.Cmd) return $"\"{system}\\cmd.exe\" /d";
         if (Kind != ShellKind.Ssh) throw new ArgumentException("지원하지 않는 세션입니다.");
         Validate();
-        if (Auth == AuthMode.Password) throw new InvalidOperationException("비밀번호 인증은 내장 SSH 연결을 사용하세요.");
+        if (UsesIntegratedSsh) throw new InvalidOperationException("내장 SSH 연결을 사용하세요.");
         string ssh = SshClient.Resolve(AppContext.BaseDirectory);
         string args = $"\"{ssh}\" -p {Port}";
         if (User.Length > 0) args += $" -l {User}";

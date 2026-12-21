@@ -104,6 +104,7 @@
                                     <ComboBoxItem x:Name="Automatic" Content="자동 (OpenSSH 기본)"/>
                                     <ComboBoxItem x:Name="ByPassword" Content="비밀번호"/>
                                     <ComboBoxItem x:Name="ByKey" Content="공개 키"/>
+                                    <ComboBoxItem x:Name="ByIntegratedKey" Content="PEM 키 (내장 SSH)"/>
                                     <ComboBoxItem x:Name="ByPrompt" Content="키보드 대화형"/>
                                     <ComboBoxItem x:Name="AskOnConnect" Content="연결할 때 선택"/>
                                 </ComboBox>

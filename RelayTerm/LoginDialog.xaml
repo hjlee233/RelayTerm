@@ -35,11 +35,12 @@
      <ComboBoxItem Content="비밀번호"/>
      <ComboBoxItem Content="공개 키 (PEM / SSH 에이전트)"/>
      <ComboBoxItem Content="키보드 대화형"/>
+     <ComboBoxItem x:Name="IntegratedKey" Content="PEM 키 (내장 SSH)"/>
     </ComboBox>
     <TextBlock Text="사용자 이름" FontWeight="SemiBold" Margin="0,13,0,6"/>
     <Border Style="{StaticResource Box}"><TextBox x:Name="User" AutomationProperties.Name="사용자 이름"/></Border>
     <StackPanel x:Name="PasswordFields">
-     <TextBlock Text="비밀번호" FontWeight="SemiBold" Margin="0,13,0,6"/>
+     <TextBlock x:Name="SecretLabel" Text="비밀번호" FontWeight="SemiBold" Margin="0,13,0,6"/>
      <Border Style="{StaticResource Box}">
       <PasswordBox x:Name="Secret" VerticalContentAlignment="Center" BorderThickness="0" Background="Transparent" AutomationProperties.Name="비밀번호"/>
      </Border>

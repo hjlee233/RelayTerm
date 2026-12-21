@@ -14,7 +14,9 @@ public partial class MainWindow
     {
         public SftpSession Transfer { get; } = new();
         public Profile? StoredProfile { get; set; }
-        public Func<string?>? CurrentPath { get; set; }
+        public RemoteDirectory Directory => Terminal.Directory;
+        public UploadLookup? Preview { get; set; }
+        public UploadLookup? PendingDrop { get; set; }
         public int Id { get; } = id;
         public Profile Profile { get; set; } = profile;
         public TerminalPane Terminal { get; } = terminal;
@@ -39,6 +41,7 @@ public partial class MainWindow
     {
         AuthMode.Password => PasswordVault.Exists(p) ? "비밀번호 · 이 PC에 저장됨" : "비밀번호",
         AuthMode.PublicKey => "공개 키",
+        AuthMode.IntegratedKey => "PEM 키 (내장 SSH)",
         AuthMode.Interactive => "키보드 대화형",
         AuthMode.Ask => "연결할 때 선택",
         _ => "자동 (OpenSSH 기본)"
@@ -120,7 +123,8 @@ public partial class MainWindow
                 try { secret = PasswordVault.Read(profile); }
                 catch (InvalidOperationException ex) { warning = ex.Message; }
             }
-            if (prompt || profile.Auth == AuthMode.Ask || (profile.Auth == AuthMode.Password && secret == null))
+            if (prompt || profile.Auth == AuthMode.Ask || (profile.Auth == AuthMode.Password && secret == null) ||
+                IntegratedSshConnection.NeedsKeyPrompt(profile))
             {
                 if (LoginDialog.Prompt(this, profile, savedSession, warning, group?.Progress,
                     group == null ? null : () => group.Stop = true) is not { } choice) return null;
@@ -130,10 +134,11 @@ public partial class MainWindow
                     !Confirm("인증 설정을 변경하면 기존에 저장한 비밀번호가 삭제됩니다. 계속할까요?")) return null;
             }
             TerminalPane pane;
-            if (profile.Auth == AuthMode.Password)
+            if (profile.UsesIntegratedSsh)
             {
+                if (profile.Auth == AuthMode.IntegratedKey) secret ??= [];
                 if (secret == null) throw new InvalidOperationException("비밀번호를 입력하세요.");
-                var connection = new PasswordConnection(profile, secret,
+                var connection = new IntegratedSshConnection(profile, secret,
                     (algorithm, fingerprint) => VerifyServer(pending, profile, algorithm, fingerprint),
                     bytes => Dispatcher.Invoke(() =>
                     {
@@ -145,7 +150,7 @@ public partial class MainWindow
                         }
                         if (RunChange(() =>
                         {
-                            if (save) profile = store.SaveWithPassword(source, profile, bytes);
+                            if (save && profile.Auth == AuthMode.Password) profile = store.SaveWithPassword(source, profile, bytes);
                             else store.SaveSession(source, profile);
                         }))
                         {
@@ -156,14 +161,16 @@ public partial class MainWindow
                         }
                     }));
                 pane = new TerminalPane(connection);
-                secret = null; // PasswordConnection clears the buffer on completion or cancellation.
+                secret = null; // IntegratedSshConnection clears the buffer on completion or cancellation.
                 pane.AuthenticationFailed += (_, _) =>
                 {
                     if (pending == null || !tabs.Contains(pending)) return;
                     if (!closingTabs && !grouped && active == pending)
                     {
                         CloseTab(pending);
-                        Open(source, true, "인증 실패 · 사용자 이름과 비밀번호 또는 서버의 인증 방식을 확인하세요.");
+                        Open(source, true, profile.Auth == AuthMode.IntegratedKey
+                            ? "PEM 파일과 사용자 이름을 확인하세요. 암호화된 키는 키 암호를 입력하세요."
+                            : "인증 실패 · 사용자 이름과 비밀번호 또는 서버의 인증 방식을 확인하세요.");
                     }
                 };
             }
@@ -179,7 +186,7 @@ public partial class MainWindow
             }
             return pending = new Tab(++serial, profile, pane)
             {
-                StoredProfile = savedSession ? (remember && profile.Auth != AuthMode.Password ? profile : source) : null
+                StoredProfile = savedSession ? (remember && !profile.UsesIntegratedSsh ? profile : source) : null
             };
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)

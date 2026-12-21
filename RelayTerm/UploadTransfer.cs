@@ -95,7 +95,8 @@ internal sealed record UploadPlan
 internal static class UploadTransfer
 {
     public static async Task RunAsync(SftpClient client, UploadPlan plan, string destination,
-        IProgress<UploadProgress> progress, Func<string, OverwriteChoice> conflict, CancellationToken token)
+        IProgress<UploadProgress> progress, Func<string, OverwriteChoice> conflict, CancellationToken token,
+        bool requireExistingRoot = false)
     {
         token.ThrowIfCancellationRequested();
         string root = Destination(client.WorkingDirectory, destination);
@@ -117,7 +118,7 @@ internal static class UploadTransfer
             foreach (string part in root.Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
                 ancestor += "/" + part;
-                await EnsureDirectoryAsync(client, ancestor, token);
+                await EnsureDirectoryAsync(client, ancestor, token, requireExistingRoot);
             }
 
             foreach (var item in plan.Items)
@@ -191,9 +192,12 @@ internal static class UploadTransfer
         catch (SftpPathNotFoundException) { return null; }
     }
 
-    private static async Task EnsureDirectoryAsync(SftpClient client, string path, CancellationToken token)
+    private static async Task EnsureDirectoryAsync(SftpClient client, string path, CancellationToken token,
+        bool requireExisting = false)
     {
         var entry = await InspectAsync(client, path, token);
+        if (entry == null && requireExisting)
+            throw new IOException($"터미널의 작업 폴더를 SFTP에서 찾을 수 없습니다. 전송 경로를 확인하세요.\n{path}");
         if (entry == null) await client.CreateDirectoryAsync(path, token);
         else if (!entry.IsDirectory) throw new IOException($"대상에 같은 이름의 파일이 있습니다.\n{path}");
     }
