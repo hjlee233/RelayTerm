@@ -6,6 +6,7 @@ namespace RelayTerm;
 internal partial class ImportDialog : Window
 {
     private readonly int added, matched, removed;
+    private readonly ExternalImportImpact updateImpact, replaceImpact;
     private readonly bool hasItems, canReplace;
     private ImportMode mode;
     private bool fromArchive;
@@ -22,16 +23,7 @@ internal partial class ImportDialog : Window
             int automatic = incoming.Profiles.Count(p => p.Sftp.HideDialog);
             int overwrite = incoming.Profiles.Count(p => p.Sftp.Conflict == SftpConflict.Replace);
             if (automatic > 0 || overwrite > 0)
-                dialog.Summary.Text += $"\nSFTP 창 숨김 {automatic}개   ·   확인 없이 덮어쓰기 {overwrite}개";
-            var paths = current.Select(p => Path.Combine(p.Folder, p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            string Label(Profile p)
-            {
-                string user = p.User.Length == 0 ? "" : p.User + "@";
-                string host = p.Host.Contains(':') ? $"[{p.Host}]" : p.Host;
-                return $"{Path.Combine(p.Folder, p.Name)}   ·   {user}{host}:{p.Port}";
-            }
-            dialog.NewItems.ItemsSource = incoming.Profiles.Where(p => !paths.Contains(Path.Combine(p.Folder, p.Name))).Select(Label);
-            dialog.ConflictItems.ItemsSource = incoming.Profiles.Where(p => paths.Contains(Path.Combine(p.Folder, p.Name))).Select(Label);
+                dialog.Summary.Text += $"\n파일에 포함된 SFTP 설정  ·  창 숨김 {automatic}개  ·  확인 없이 덮어쓰기 {overwrite}개";
             dialog.ModeChanged(dialog.Add, new RoutedEventArgs());
         }
         return dialog.ShowDialog() == true ? dialog.mode : null;
@@ -46,13 +38,28 @@ internal partial class ImportDialog : Window
         SourcePath.ToolTip = source;
 
         static string SessionPath(Profile p) => Path.Combine(p.Folder, p.Name);
-        var existing = current.Select(SessionPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static string Address(Profile p)
+        {
+            string user = p.User.Length == 0 ? "" : p.User + "@";
+            string host = p.Host.Contains(':') ? $"[{p.Host}]" : p.Host;
+            return $"{user}{host}:{p.Port}";
+        }
+        var existing = current.ToDictionary(SessionPath, StringComparer.OrdinalIgnoreCase);
+        string Label(Profile p)
+        {
+            string path = SessionPath(p);
+            return existing.TryGetValue(path, out var prior) && !prior.SameTarget(p)
+                ? $"{path}\n기존  {Address(prior)}\n신규  {Address(p)}"
+                : $"{path}   ·   {Address(p)}";
+        }
         var paths = incoming.Profiles.Select(SessionPath).ToArray();
-        var conflicts = paths.Where(existing.Contains).ToArray();
-        var additions = paths.Where(path => !existing.Contains(path)).ToArray();
+        var conflicts = incoming.Profiles.Where(p => existing.ContainsKey(SessionPath(p))).ToArray();
+        var additions = incoming.Profiles.Where(p => !existing.ContainsKey(SessionPath(p))).ToArray();
         added = additions.Length;
         matched = conflicts.Length;
-        removed = existing.Except(paths, StringComparer.OrdinalIgnoreCase).Count();
+        removed = existing.Keys.Except(paths, StringComparer.OrdinalIgnoreCase).Count();
+        updateImpact = ExternalImportImpact.Compare(current, incoming, ImportMode.Update);
+        replaceImpact = ExternalImportImpact.Compare(current, incoming, ImportMode.Replace);
         hasItems = paths.Length > 0 || incoming.Folders.Count > 0;
         canReplace = hasItems && incoming.Warnings.Count == 0;
 
@@ -61,8 +68,8 @@ internal partial class ImportDialog : Window
         ConflictTab.Header = $"같은 경로 {matched}";
         FolderTab.Header = $"폴더 {incoming.Folders.Count}";
         WarningTab.Header = $"경고 {incoming.Warnings.Count}";
-        NewItems.ItemsSource = additions;
-        ConflictItems.ItemsSource = conflicts;
+        NewItems.ItemsSource = additions.Select(Label).ToArray();
+        ConflictItems.ItemsSource = conflicts.OrderBy(p => existing[SessionPath(p)].SameTarget(p)).Select(Label).ToArray();
         FolderItems.ItemsSource = incoming.Folders;
         WarningItems.ItemsSource = incoming.Warnings;
         Preview.SelectedItem = incoming.Warnings.Count > 0 ? WarningTab
@@ -94,18 +101,32 @@ internal partial class ImportDialog : Window
             _ => $"현재 목록을 가져온 내용으로 교체합니다. 원본에 없는 세션 {removed}개와 폴더가 삭제됩니다. " +
                 "같은 경로와 접속 대상의 PEM 연결은 유지합니다. 저장한 비밀번호는 삭제됩니다."
         };
-        bool destructive = mode == ImportMode.Replace;
-        Apply.Content = destructive ? "전체 교체…" : "가져오기";
+        bool changed = !fromArchive && mode == ImportMode.Update && updateImpact.ChangedTargets > 0;
+        if (fromArchive && mode != ImportMode.Add && updateImpact.ChangedTargets > 0)
+        {
+            Description.Text += "\n접속 대상이 바뀐 세션은 업로드 창 숨김을 해제합니다.";
+            Preview.SelectedItem = ConflictTab;
+        }
+        if (changed || !fromArchive && mode == ImportMode.Replace)
+        {
+            var impact = changed ? updateImpact : replaceImpact;
+            Description.Text += "\n" + impact.Summary;
+            if (impact.Passwords > 0) Description.Text += "\n삭제된 비밀번호는 설정 백업으로 복구할 수 없습니다.";
+            if (impact.ChangedTargets > 0) Preview.SelectedItem = ConflictTab;
+        }
+        bool destructive = mode == ImportMode.Replace || changed;
+        Apply.Content = mode == ImportMode.Replace ? "전체 교체…" : changed ? "업데이트 확인…" : "가져오기";
         Apply.SetResourceReference(BackgroundProperty, destructive ? "Danger" : "Teal");
         Description.SetResourceReference(ForegroundProperty, destructive ? "Danger" : "Mute");
-        Apply.IsEnabled = hasItems && (!destructive || canReplace);
+        Apply.IsEnabled = hasItems && (mode != ImportMode.Replace || canReplace);
     }
 
     private void Accept(object sender, RoutedEventArgs e)
     {
         if (!hasItems || (mode == ImportMode.Replace && !canReplace)) return;
-        if (fromArchive && mode == ImportMode.Update && matched > 0 &&
-            MessageBox.Show(this, $"{Description.Text}\n\n백업에는 비밀번호가 저장되지 않습니다. 계속할까요?",
+        if (mode == ImportMode.Update && (fromArchive ? matched > 0 : updateImpact.ChangedTargets > 0) &&
+            MessageBox.Show(this, Description.Text + (fromArchive
+                ? "\n\n백업에는 비밀번호가 저장되지 않습니다. 계속할까요?" : "\n\n접속 대상 변경을 확인했나요? 업데이트할까요?"),
                 "세션 업데이트 확인", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                 MessageBoxResult.No) != MessageBoxResult.Yes) return;
         if (mode == ImportMode.Replace && MessageBox.Show(this,

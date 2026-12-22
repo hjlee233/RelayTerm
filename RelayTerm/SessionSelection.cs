@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace RelayTerm;
 
@@ -10,6 +11,55 @@ public partial class MainWindow
     private readonly HashSet<TreeViewItem> picked = [];
     private TreeViewItem? anchor;
     private bool movingFocus;
+    private SearchSnapshot? beforeSearch;
+    private sealed record SearchSnapshot(HashSet<string> Collapsed, string? Folder,
+        HashSet<string> Selected, string? Current, string? Anchor, Point Offset);
+
+    private static string? SessionPath(TreeViewItem? row) =>
+        row?.Tag is Profile p ? System.IO.Path.Combine(p.Folder, p.Name) : null;
+
+    private static ScrollViewer? TreeScroll(DependencyObject root)
+    {
+        if (root is ScrollViewer viewer) return viewer;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (TreeScroll(VisualTreeHelper.GetChild(root, i)) is { } scroll) return scroll;
+        return null;
+    }
+
+    private SearchSnapshot CaptureTree(HashSet<string> collapsed)
+    {
+        var scroll = TreeScroll(Sessions);
+        return new(collapsed, Selected as string,
+            picked.Select(row => SessionPath(row)!).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            SessionPath(Sessions.SelectedItem as TreeViewItem), SessionPath(anchor),
+            new Point(scroll?.HorizontalOffset ?? 0, scroll?.VerticalOffset ?? 0));
+    }
+
+    private void RestoreTree(SearchSnapshot snapshot)
+    {
+        // Restore the selection without moving keyboard focus away from the search field.
+        if (snapshot.Folder != null)
+        {
+            var folder = folders.FirstOrDefault(row => snapshot.Folder.Equals((string)row.Tag, StringComparison.OrdinalIgnoreCase));
+            if (folder != null) folder.IsSelected = true;
+        }
+        else if (snapshot.Selected.Count > 0)
+        {
+            var rows = SessionRows(Sessions.Items, false).Where(row => snapshot.Selected.Contains(SessionPath(row)!)).ToArray();
+            TreeViewItem? Find(string? path) => rows.FirstOrDefault(row => string.Equals(SessionPath(row), path, StringComparison.OrdinalIgnoreCase));
+            if ((Find(snapshot.Current) ?? rows.FirstOrDefault()) is { } current)
+            {
+                current.IsSelected = true;
+                anchor = Find(snapshot.Anchor) ?? current;
+                SetSelection(rows, current, false);
+            }
+        }
+        if (TreeScroll(Sessions) is { } scroll)
+        {
+            scroll.ScrollToHorizontalOffset(snapshot.Offset.X);
+            scroll.ScrollToVerticalOffset(snapshot.Offset.Y);
+        }
+    }
 
     private static IEnumerable<TreeViewItem> SessionRows(ItemCollection items, bool expandedOnly)
     {
@@ -130,8 +180,13 @@ public partial class MainWindow
             return SessionRows(Sessions.Items, false).Where(picked.Contains).Select(row => (Profile)row.Tag).ToList();
 
         // Match the tree's order, even for collapsed branches. A folder includes filtered-out sessions.
-        var rows = SessionRows(Sessions.Items, false).Select(row => (Profile)row.Tag);
-        return rows.Concat(store.Profiles).Where(p => SessionStore.Under(p.Folder, folder)).Distinct().ToList();
+        var targets = store.Profiles.Where(p => SessionStore.Under(p.Folder, folder))
+            .ToDictionary(p => System.IO.Path.Combine(p.Folder, p.Name), StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<Profile>(targets.Count);
+        foreach (var row in SessionRows(Sessions.Items, false))
+            if (targets.Remove(SessionPath(row)!, out var session)) ordered.Add(session);
+        ordered.AddRange(targets.Values);
+        return ordered;
     }
 
     private void EditBatch(object sender, RoutedEventArgs e)

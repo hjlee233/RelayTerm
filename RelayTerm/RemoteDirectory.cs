@@ -17,10 +17,13 @@ internal sealed class RemoteDirectory
     private volatile string? current;
     private string? reportedHost;
 
-    internal bool MatchesHost(string host)
+    // Read the host and path under one lock so a new report cannot change one
+    // between the host check and the path lookup.
+    internal string? CurrentFor(string host)
     {
         lock (value)
-            return string.IsNullOrEmpty(reportedHost) || reportedHost.Trim('[', ']').Equals(host, StringComparison.OrdinalIgnoreCase);
+            return string.IsNullOrEmpty(reportedHost) || reportedHost.Trim('[', ']').Equals(host, StringComparison.OrdinalIgnoreCase)
+                ? current : null;
     }
     public string? Current => current;
 

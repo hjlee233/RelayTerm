@@ -74,6 +74,83 @@ internal static partial class Program
         Check(!PasswordVault.Exists(last,vault),"Password persisted after deletion.");
     }
 
+    private static void PortableCredentialIsolation()
+    {
+        using var dir = new Fixture();
+        var vault = ArchiveVault(dir);
+        var source = ArchiveStoreFor(dir);
+        var key = Path.Combine(dir.Root, "reference.pem");
+        File.WriteAllText(key, "test only");
+        var saved = source.SaveWithPassword(null, Saved with { Folder = "", Identity = key },
+            "copy-only"u8.ToArray());
+        string initial = File.ReadAllText(source.FilePath);
+        SessionStore Copy(string folder, string json, string? otherVault = null)
+        {
+            var path = Directory.CreateDirectory(Path.Combine(dir.Root, folder, "Config")).FullName;
+            var result = new SessionStore(path, true, otherVault ?? vault);
+            File.WriteAllText(result.FilePath, json);
+            result.Load();
+            return result;
+        }
+        void CheckPassword(Profile p)
+        {
+            var secret = PasswordVault.Read(p, vault);
+            try { Check(secret != null && secret.AsSpan().SequenceEqual("copy-only"u8), "Isolated login unusable."); }
+            finally { if (secret != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(secret); }
+        }
+        var copy = Copy("second", initial);
+        var cloned = copy.Profiles.Single();
+        var isolated = File.ReadAllText(copy.FilePath);
+        Check(cloned.CredentialId != saved.CredentialId && cloned.Identity == Path.Combine(dir.Root, "second", "reference.pem")
+            && !isolated.Contains("copy-only") && !isolated.Contains("second") &&
+            File.ReadAllText(source.FilePath) == initial, "Portable copy changed source, exposed data or reused credential ID.");
+        CheckPassword(cloned);
+        copy.Load();
+        Check(copy.Profiles.Single() == cloned && File.ReadAllText(copy.FilePath) == isolated &&
+            Directory.GetFiles(vault).Length == 2, "Reopening the copy duplicated its credential.");
+        var replacement = copy.SaveWithPassword(cloned, cloned, "new"u8.ToArray());
+        copy.DeleteSession(replacement);
+        Check(Directory.GetFiles(vault).Length == 1, "Retired copy credentials left behind.");
+        CheckPassword(saved);
+
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(initial)!;
+        legacy["Sessions"]![0]!.AsObject().Remove("CredentialOwner");
+        var migrated = Copy("old", legacy.ToJsonString());
+        var migratedLogin = migrated.Profiles.Single();
+        Check(migratedLogin.CredentialId != saved.CredentialId, "Older portable copy did not isolate its password.");
+        CheckPassword(migratedLogin);
+        var missing = Copy("other-pc", initial, Path.Combine(dir.Root, "empty-vault"));
+        Check(missing.Profiles.Single().CredentialId == saved.CredentialId && File.ReadAllText(missing.FilePath) == initial &&
+            missing.Warnings.Count == 1, "A missing credential was discarded or silently claimed.");
+        source.DeleteSession(saved);
+        CheckPassword(migratedLogin);
+        migrated.DeleteSession(migratedLogin);
+        Check(Directory.GetFiles(vault).Length == 0, "Deleting isolated profiles did not retire their credentials.");
+    }
+
+    private static void ExternalImportImpact()
+    {
+        var prior = Saved with { Folder = "", Auth = AuthMode.Password, CredentialId = Guid.NewGuid(),
+            Sftp = new SftpSettings("~/work"), Identity = @"C:\fake.pem" };
+        var same = Saved with { Folder = "" };
+        var other = prior with { Name = "unmatched", CredentialId = Guid.NewGuid() };
+        var current = new[] { prior, other };
+        foreach (var profile in new[] { same with { Host = "new.invalid" }, same with { Port = 2222 },
+            same with { User = "changed" } })
+        {
+            var incoming = new Catalog([profile], []);
+            Check(RelayTerm.ExternalImportImpact.Compare(current, incoming, ImportMode.Add) == new RelayTerm.ExternalImportImpact(0,0,0,0) &&
+                  RelayTerm.ExternalImportImpact.Compare(current, incoming, ImportMode.Update) == new RelayTerm.ExternalImportImpact(1,1,1,1) &&
+                  RelayTerm.ExternalImportImpact.Compare(current, incoming, ImportMode.Replace) == new RelayTerm.ExternalImportImpact(1,2,2,2),
+                  "External merge preview failed to distinguish a changed target from an unmatched session.");
+        }
+        Check(RelayTerm.ExternalImportImpact.Compare(current, new Catalog([same], []), ImportMode.Update) ==
+              new RelayTerm.ExternalImportImpact(0,0,0,0), "Same-target update should keep credentials and SFTP.");
+        Check(RelayTerm.ExternalImportImpact.Compare(current, new Catalog([same], []), ImportMode.Replace) ==
+              new RelayTerm.ExternalImportImpact(0,2,1,2), "Replacement preserves the same target's key only.");
+        ExpectStoreError(() => RelayTerm.ExternalImportImpact.Compare(current, new Catalog([same,same], []), ImportMode.Update));
+    }
+
     private static void CheckServerKey()
     {
         using var dir=new Fixture();

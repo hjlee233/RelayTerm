@@ -55,15 +55,34 @@ internal static partial class Program
         var first = store.SaveWithPassword(null, Saved with { Folder = "" }, "fixture"u8.ToArray());
         var other = Saved with { Folder = "", Name = "other" };
         store.SaveSession(null, other);
-        var changes = new BatchAuth { Sftp = CustomSftp };
+        var all = new BatchSftp(CustomSftp.Folder, CustomSftp.PreferCurrent, CustomSftp.HideDialog,
+            CustomSftp.KeepAlive, CustomSftp.UseSshAuth, CustomSftp.Conflict, CustomSftp.User);
+        var changes = new BatchAuth { Sftp = all };
         store.ApplyBatch([first], changes, null);
         var selected = first with { Sftp = CustomSftp };
         Check(ArchiveStoreFor(dir).Profiles.SequenceEqual([selected, other]) && changes.Preview(first) == selected &&
               new BatchAuth().Preview(selected) == selected, "Batch selection or SFTP preview changed unrelated data.");
         var before = dir.Snapshot();
         ExpectStoreError(() => store.ApplyBatch([selected, other],
-            changes with { Sftp = CustomSftp with { User = "-bad" } }, null));
+            changes with { Sftp = all with { User = "-bad" } }, null));
         Check(before.SequenceEqual(dir.Snapshot()), "Invalid SFTP batch changed local files.");
+        var hideOnly = new BatchAuth { Sftp = new BatchSftp(HideDialog: true) };
+        store.ApplyBatch([selected, other], hideOnly, null);
+        var hidden = other with { Sftp = other.Sftp with { HideDialog = true } };
+        Check(ArchiveStoreFor(dir).Profiles.SequenceEqual([selected, hidden]) &&
+              PasswordVault.Exists(selected, ArchiveVault(dir)), "Changing just visibility reset unrelated SFTP or SSH fields.");
+        var rename = new BatchAuth { Sftp = new BatchSftp(User: "just-sftp") };
+        Check(rename.Preview(selected).Sftp == (CustomSftp with { User = "just-sftp" }) &&
+              rename.Preview(hidden) == hidden && new BatchSftp(User: "").Apply(CustomSftp).User == "",
+              "SFTP username edit affected SSH authentication or did not clear the separate username.");
+        var combined = new BatchAuth(User: "changed") { Sftp = new BatchSftp(Folder: "/new", HideDialog: true) };
+        Check(combined.Preview(selected).Sftp == (CustomSftp with { Folder = "/new", HideDialog = false }),
+            "Simultaneous account and SFTP path edits must show the upload dialog.");
+        store.ApplyBatch([selected, hidden], new BatchAuth { Sftp = new BatchSftp(HideDialog: false) }, null);
+        selected = store.Profiles[0];
+        Check(selected.Sftp == (CustomSftp with { HideDialog = false }) && store.Profiles[1] == other,
+            "Explicit false must not be treated as unchanged.");
+        selected = store.SaveSftp(selected, CustomSftp);
         store.ApplyBatch([selected, other], new BatchAuth(User: "another"), null);
         Check(store.Profiles[0].Sftp == (CustomSftp with { HideDialog = false }) &&
               store.Profiles[1].Sftp == other.Sftp, "Changing accounts silently reused an upload target.");
@@ -81,6 +100,10 @@ internal static partial class Program
             store.SaveSession(first, next);
             Check(store.Profiles.Single() == (next with { Sftp = expected }), "Endpoint edit lost a PEM or bypassed confirmation.");
             store.SaveSession(store.Profiles.Single(), first);
+            Check(store.Profiles.Single() == (first with { Sftp = expected }),
+                "Returning to the old address also needs confirmation before automatic upload.");
+            // Re-enable automatic uploads on the now unchanged address for the next case.
+            store.SaveSftp(store.Profiles.Single(), CustomSftp);
         }
         var saved = store.SaveWithPassword(first, first with { Port = 2222 }, "fixture"u8.ToArray());
         Check(saved.Sftp == expected && saved == ArchiveStoreFor(dir).Profiles.Single(),

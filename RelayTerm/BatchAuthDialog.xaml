@@ -1,7 +1,6 @@
 <Window x:Class="RelayTerm.BatchAuthDialog" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:RelayTerm"
         Title="인증 및 SFTP 일괄 설정" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Width="684" Height="720" MinWidth="510" MinHeight="390" UseLayoutRounding="True"
         FontFamily="{DynamicResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Display"
@@ -11,7 +10,6 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="DialogStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
-      <BooleanToVisibilityConverter x:Key="ToVisibility"/>
       <Style x:Key="Box" TargetType="Border" BasedOn="{StaticResource Field}">
         <Setter Property="Height" Value="34"/>
         <Setter Property="Padding" Value="7,0"/>
@@ -56,10 +54,20 @@
         <TextBlock x:Name="Description" TextWrapping="Wrap" Foreground="{DynamicResource Mute}" Margin="0,5,0,15"/>
         <TextBlock x:Name="CountLabel" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
         <Border Style="{StaticResource Field}" Padding="3">
-          <ListBox x:Name="TargetList" Height="127" BorderThickness="0"
+          <ListBox x:Name="TargetList" BorderThickness="0"
                    Background="{DynamicResource FieldBackground}" Foreground="{DynamicResource Ink}"
                    AutomationProperties.Name="적용 대상 세션" HorizontalContentAlignment="Stretch"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
+            <ListBox.Style>
+              <Style TargetType="ListBox">
+                <Setter Property="Height" Value="84"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Visibility, ElementName=Confirmation}" Value="Visible">
+                    <Setter Property="Height" Value="127"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ListBox.Style>
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid Margin="5,3">
@@ -154,11 +162,82 @@
           </TabItem>
           <TabItem x:Name="SftpTab" Header="SFTP 설정">
             <StackPanel>
-              <CheckBox x:Name="ApplySftp" Content="선택한 모든 세션의 SFTP 설정 변경" FontWeight="SemiBold"/>
-              <TextBlock x:Name="SftpHint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
-                         Margin="0,5,0,12" LineHeight="19" FontSize="12"/>
-              <local:SftpEditor x:Name="Sftp"
-                                Visibility="{Binding IsChecked, ElementName=ApplySftp, Converter={StaticResource ToVisibility}}"/>
+              <TextBlock Text="변경할 항목만 선택하세요. ‘변경 안 함’은 각 세션의 기존 값을 그대로 둡니다."
+                         Foreground="{DynamicResource Mute}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="121"/>
+                  <ColumnDefinition Width="154"/>
+                  <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                  <RowDefinition Height="41"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="기본 서버 폴더" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="FolderChoice" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="기본 서버 폴더 처리">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="변경"/>
+                  <ComboBoxItem Content="홈 폴더 (~)"/>
+                </ComboBox>
+                <Border x:Name="FolderField" Grid.Column="2" Style="{StaticResource Box}">
+                  <TextBox x:Name="SftpFolder" AutomationProperties.Name="새 기본 서버 폴더"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </Border>
+                <TextBlock Grid.Row="1" Text="업로드 경로" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="PathChoice" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="업로드 경로">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="터미널 현재 경로 우선"/>
+                  <ComboBoxItem Content="항상 기본 서버 폴더 사용"/>
+                </ComboBox>
+                <TextBlock Grid.Row="2" Text="업로드 창" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="DialogChoice" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="파일을 끌어 놓을 때 업로드 창">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="파일을 끌어 놓을 때 표시"/>
+                  <ComboBoxItem Content="파일을 끌어 놓을 때 숨기기"/>
+                </ComboBox>
+                <TextBlock Grid.Row="3" Text="같은 이름의 파일" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="ConflictChoice" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="같은 이름의 파일 처리">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="매번 확인"/>
+                  <ComboBoxItem Content="건너뛰기"/>
+                  <ComboBoxItem Content="확인 없이 덮어쓰기"/>
+                </ComboBox>
+                <TextBlock Grid.Row="4" Text="업로드 후 연결" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="ConnectionChoice" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="업로드 후 SFTP 연결">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="연결 유지"/>
+                  <ComboBoxItem Content="연결 종료"/>
+                </ComboBox>
+                <TextBlock Grid.Row="5" Text="SFTP 인증" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="SftpAuthChoice" Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
+                          AutomationProperties.Name="SFTP 인증">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="SSH 세션의 인증 정보 사용"/>
+                  <ComboBoxItem Content="별도 인증"/>
+                </ComboBox>
+                <TextBlock Grid.Row="6" Text="별도 사용자 이름" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="SftpUserChoice" Grid.Row="6" Grid.Column="1" SelectedIndex="0"
+                          AutomationProperties.Name="별도 SFTP 사용자 이름 처리">
+                  <ComboBoxItem Content="변경 안 함"/>
+                  <ComboBoxItem Content="변경"/>
+                  <ComboBoxItem Content="SSH 이름 사용"/>
+                </ComboBox>
+                <Border x:Name="SftpUserField" Grid.Row="6" Grid.Column="2" Style="{StaticResource Box}">
+                  <TextBox x:Name="SftpUser" AutomationProperties.Name="새 SFTP 사용자 이름"/>
+                </Border>
+              </Grid>
+              <TextBlock x:Name="AccountHint" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"
+                         Margin="0,6,0,0" FontSize="12"/>
             </StackPanel>
           </TabItem>
         </TabControl>

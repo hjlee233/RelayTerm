@@ -15,7 +15,7 @@ public partial class MainWindow
         && t.Terminal.IsRunning && t.PendingDrop == null && !uploads.ContainsKey(t);
 
     private static UploadLookup Lookup(Tab t) =>
-        new(t.Profile, t.Directory.Current, t.Terminal.DirectoryProbe);
+        new(t.Profile, t.Directory.CurrentFor(t.Profile.Host), t.Terminal.DirectoryProbe);
 
     private void EnableUploads(Tab t)
     {
@@ -118,6 +118,7 @@ public partial class MainWindow
             if (latest == null)
             {
                 tab.Transfer.Reset();
+                tab.DetachedSession = original;
                 tab.StoredProfile = null;
                 tab.Profile = tab.Profile with { Sftp = tab.Profile.Sftp with { HideDialog = false } };
                 continue;
@@ -157,6 +158,7 @@ public partial class MainWindow
             if (saved)
             {
                 tab.StoredProfile = store.SaveSftp(original!, settings);
+                SyncSessionRow(original!, tab.StoredProfile);
                 RefreshSavedTransfers();
             }
             tab.Profile = tab.Profile with { Sftp = settings };
@@ -167,8 +169,7 @@ public partial class MainWindow
             if (!tabs.Contains(tab) || !tab.Terminal.IsRunning || tab.Profile != profile) return false;
             if (directory.Source == PathSource.Default) return true;
             // A nested SSH session can report a path from a different host.
-            if (tab.Terminal.DirectoryProbe == null && !tab.Directory.MatchesHost(profile.Host)) return false;
-            var latest = tab.Directory.Current;
+            var latest = tab.Directory.CurrentFor(profile.Host);
             return await UploadLookup.VerifyAsync(profile, directory, latest, tab.Terminal.DirectoryProbe, token);
         }
 

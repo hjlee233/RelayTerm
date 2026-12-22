@@ -32,7 +32,7 @@ internal partial class SftpEditor : UserControl
     {
         bool useSsh = UseSshAuth.IsChecked == true;
         var settings = new SftpSettings(Folder.Text, PreferCurrent.IsChecked == true,
-            HideDialog.IsChecked == true, KeepAlive.IsChecked == true, useSsh,
+            HideDialog.Visibility == Visibility.Visible && HideDialog.IsChecked == true, KeepAlive.IsChecked == true, useSsh,
             (SftpConflict)Conflict.SelectedIndex, useSsh ? originalUser : User.Text.Trim());
         settings.Validate();
         return settings;

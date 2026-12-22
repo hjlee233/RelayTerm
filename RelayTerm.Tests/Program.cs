@@ -17,7 +17,7 @@ internal static partial class Program
             ArchiveUpdateCredentials, ArchiveRollback,
             SftpValidation, SftpPersistence, SftpBatch, SftpServerChange, SftpArchiveRoundTrip, SftpArchiveV1,
             FirstRunOnly, SessionAndFolderEdits, InvalidEdits, ImportConflicts, CorruptStore,
-            PortableSessionMove, MigratePortableLinks,
+            PortableSessionMove, MigratePortableLinks, PortableCredentialIsolation, ExternalImportImpact, ChangedArchiveTarget,
             MatrixDefaultsAndDigits, MatrixImportAndReset, MatrixInvalidInput,
             OscDirectory, LinuxDirectory, DirectoryPriority, DirectoryTimeout, DirectoryRevalidation, DetectedDestination, IntegratedKeyProfile,
             UploadTree, UploadInvalidSelection, UploadDestinations, UploadConflicts, UploadRollback,

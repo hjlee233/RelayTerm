@@ -22,31 +22,24 @@ internal partial class SessionDialog : Window
     private readonly string? originalKey;
     private readonly Profile? original;
     private readonly bool savedPassword;
-    private byte[]? replacement;
+    private SessionStore? editStore;
     private bool forgetRequested;
     private bool connectAfterSave;
     private Profile? result;
     private (string Name, string Parent)? folderResult;
 
-    public static Profile? EditSession(Window owner, IReadOnlyList<string> folders,
-        string parent, Profile? original, out byte[]? newPassword, out bool connect)
+    public static Profile? EditSession(Window owner, SessionStore store,
+        string parent, Profile? original, out bool connect)
     {
-        var dialog = new SessionDialog(owner, folders, parent, original, false, null);
-        newPassword = null;
+        var dialog = new SessionDialog(owner, store.Folders, parent, original, false, null) { editStore = store };
         connect = false;
         try
         {
             if (dialog.ShowDialog() != true) return null;
             connect = dialog.connectAfterSave;
-            newPassword = dialog.replacement;
-            dialog.replacement = null;
             return dialog.result;
         }
-        finally
-        {
-            dialog.Secret.Clear();
-            if (dialog.replacement != null) CryptographicOperations.ZeroMemory(dialog.replacement);
-        }
+        finally { dialog.Secret.Clear(); }
     }
 
     public static (string Name, string Parent)? EditFolder(Window owner, IReadOnlyList<string> folders,
@@ -129,10 +122,12 @@ internal partial class SessionDialog : Window
         : AuthChoice.SelectedItem == ByPrompt ? AuthMode.Interactive
         : AuthChoice.SelectedItem == AskOnConnect ? AuthMode.Ask : AuthMode.Auto;
 
-    private bool CanKeepPassword => savedPassword && original != null && Same(original.Host, Host.Text.Trim())
+    private bool SameEndpoint => original != null && Same(original.Host, Host.Text.Trim())
         && original.User == User.Text.Trim()
         && int.TryParse(Port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
         && original.Port == port;
+
+    private bool CanKeepPassword => savedPassword && SameEndpoint;
 
     private void UpdateAuth()
     {
@@ -151,6 +146,9 @@ internal partial class SessionDialog : Window
 
     private void UpdateHint()
     {
+        bool changed = original != null && !SameEndpoint;
+        Sftp.HideDialog.Visibility = changed ? Visibility.Collapsed : Visibility.Visible;
+        Sftp.TargetHint.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
         PasswordPlaceholder.Text = CanKeepPassword ? "비워 두면 저장된 비밀번호 유지" : "저장할 비밀번호 입력";
         AuthHint.Text = Authentication switch
         {
@@ -170,6 +168,8 @@ internal partial class SessionDialog : Window
         if (original?.CredentialId != null && (Authentication != AuthMode.Password || forgetRequested ||
             (savedPassword && SavePassword.IsChecked != true)))
             AuthHint.Text += " 저장하면 기존 비밀번호가 삭제됩니다.";
+        if (changed && original!.Sftp.HideDialog)
+            AuthHint.Text += " 접속 대상이 바뀌므로 SFTP 업로드 창을 다시 표시합니다.";
     }
 
     // Caller owns the returned bytes and must zero them after use.
@@ -255,6 +255,12 @@ internal partial class SessionDialog : Window
         }
         else
         {
+            if (editStore != null && editStore.Profiles.Any(p => p != original &&
+                Same(p.Folder, parent) && Same(p.Name, name)))
+            {
+                Reject(ItemName, "이 폴더에 같은 이름의 세션이 있습니다. 이름이나 상위 폴더를 변경하세요.");
+                return;
+            }
             if (!int.TryParse(Port.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture,
                 out int port) || port is < 1 or > 65535)
             {
@@ -292,11 +298,12 @@ internal partial class SessionDialog : Window
                 Reject(ex.Message.StartsWith("사용자", StringComparison.Ordinal) ? User : Host, ex.Message);
                 return;
             }
+            bool replacePassword = false;
             if (Authentication == AuthMode.Password && SavePassword.IsChecked == true)
             {
                 using var value = Secret.SecurePassword;
                 if (value.Length != 0)
-                    replacement = ReadPassword(Secret);
+                    replacePassword = true;
                 else if (CanKeepPassword && PasswordVault.Exists(original!))
                     profile = profile with { CredentialId = original!.CredentialId };
                 else
@@ -306,7 +313,7 @@ internal partial class SessionDialog : Window
                 }
             }
             // A portable copy may have a credential reference unavailable on this PC.
-            if (original?.CredentialId != null && profile.CredentialId == null && replacement == null)
+            if (original?.CredentialId != null && profile.CredentialId == null && !replacePassword)
             {
                 if (!savedPassword && !forgetRequested && Authentication == AuthMode.Password && profile.SameTarget(original))
                     profile = profile with { CredentialId = original.CredentialId };
@@ -314,8 +321,31 @@ internal partial class SessionDialog : Window
                     "저장된 비밀번호 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
                     != MessageBoxResult.Yes) return;
             }
+            if (original != null) profile = profile with { Sftp = transfer.ForEdit(original, profile) };
+            // Commit before closing. An unsuccessful write must leave the draft
+            // available for correction, including values in the other tab.
+            if (editStore != null)
+            {
+                byte[]? replacement = null;
+                try
+                {
+                    if (replacePassword)
+                    {
+                        replacement = ReadPassword(Secret);
+                        profile = editStore.SaveWithPassword(original, profile, replacement);
+                    }
+                    else editStore.SaveSession(original, profile);
+                }
+                catch (Exception ex) when (MainWindow.IsSettingsError(ex))
+                {
+                    Error.Text = $"세션을 저장하지 못했습니다. {ex.Message}";
+                    Error.Visibility = Visibility.Visible;
+                    return;
+                }
+                finally { if (replacement != null) CryptographicOperations.ZeroMemory(replacement); }
+            }
+            result = profile;
             connectAfterSave = sender == SaveAndConnect;
-            result = original == null ? profile : profile with { Sftp = transfer.ForEdit(original, profile) };
         }
         DialogResult = true;
     }

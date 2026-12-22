@@ -7,6 +7,63 @@ using RelayTerm;
 
 internal static partial class TabTests
 {
+    private static void CheckChangedTarget(object tab)
+    {
+        var store = Field(window, "store");
+        var profiles = store.GetType().GetProperty("Profiles");
+        var originalList = profiles.GetValue(store);
+        var profile = tab.GetType().GetProperty("Profile", Flags);
+        var originalTab = profile.GetValue(tab);
+        var stored = tab.GetType().GetProperty("StoredProfile", Flags);
+        var detached = tab.GetType().GetProperty("DetachedSession", Flags);
+        var previous = new Profile("lab", "team", ShellKind.Ssh, "old.invalid", 22, "olduser")
+            { Sftp = new("~/old", HideDialog: true) };
+        var saved = previous with { Host = "new.invalid", User = "newuser", Port = 2222 };
+        try
+        {
+            profiles.SetValue(store, new[] { saved });
+            profile.SetValue(tab, previous);
+            stored.SetValue(tab, previous);
+            Call("RefreshSavedTransfers");
+            Check(stored.GetValue(tab) == null && Equals(detached.GetValue(tab), previous),
+                "live tab is detached when its saved target changes");
+            void Respond(string button, bool removed = false)
+            {
+                window.Dispatcher.InvokeAsync(() =>
+                {
+                    var dialog = window.OwnedWindows.OfType<Window>().Single();
+                    if (button == "Saved") CaptureSettings((FrameworkElement)dialog.Content, "ReconnectTarget");
+                    Check(dialog.Title == "접속 대상 확인" &&
+                        ((TextBlock)dialog.FindName("OldAddress")).Text.Contains("olduser@old.invalid:22") &&
+                        ((Button)dialog.FindName("Saved")).IsVisible == !removed &&
+                        (removed || ((TextBlock)dialog.FindName("NewAddress")).Text.Contains("newuser@new.invalid:2222")),
+                        "target picker shows available addresses before login");
+                    if (button == "Cancel") dialog.DialogResult = false;
+                    else ((Button)dialog.FindName(button)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }, DispatcherPriority.ApplicationIdle);
+            }
+            Respond("Saved");
+            Check(Equals(Call("ResolveTarget", tab, null), saved), "reconnect can use the saved endpoint");
+            Respond("Previous");
+            Check(Call("ResolveTarget", tab, null) is Profile { Host: "old.invalid", Sftp.HideDialog: false },
+                "explicit previous endpoint keeps upload confirmation");
+            profiles.SetValue(store, Array.Empty<Profile>());
+            Respond("Cancel", true);
+            Call("DuplicateTab", tab);
+            Respond("Cancel", true);
+            Call("Restart", tab, null, null);
+            Check(TabOrder().Length == 2 && TabOrder()[0] == tab,
+                "cancel duplicate and reconnect for a deleted session leaves tabs intact");
+        }
+        finally
+        {
+            profiles.SetValue(store, originalList);
+            profile.SetValue(tab, originalTab);
+            detached.SetValue(tab, null);
+            stored.SetValue(tab, null);
+        }
+    }
+
     private static async Task CheckReconnect(Profile first, Profile second)
     {
         // Local CMD supplies the real native terminal lifetime. Change only the
@@ -36,6 +93,7 @@ internal static partial class TabTests
         pane.Send("exit\r");
         for (int i = 0; i < 100 && pane.State != "종료"; i++) await Task.Delay(50);
         Check(pane.State == "종료" && !Enter(), "ended local shell does not intercept Enter");
+        CheckChangedTarget(tab);
 
         ssh.SetValue(pane, true);
         // Simulate the other disconnect path: the transport is already down

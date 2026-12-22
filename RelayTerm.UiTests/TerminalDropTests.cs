@@ -130,6 +130,14 @@ internal static partial class TabTests
             dialog.Close();
             Check(dialogs.Count == 0 && pane.IsRunning, "preview cancel keeps terminal alive");
 
+            SetProbe(pane, null);
+            report("\x1b]7;file://nested.invalid/tmp/other-host\a");
+            drop([Log]);
+            var mismatch = await Preview(tab, "~/configured");
+            Check(((TextBlock)mismatch.FindName("SourceLabel")).Text.Contains("경로 미확인"),
+                "manual upload ignores a folder reported by another host");
+            mismatch.Close();
+
             // Run the tab-close cleanup without removing the CMD used by subsequent split tests.
             var late = new TaskCompletionSource<string>();
             CancellationToken pending = default;

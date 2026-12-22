@@ -14,7 +14,8 @@ internal static partial class TabTests
             (Window)typeof(MainWindow).Assembly.GetType("RelayTerm." + name, true)
                 .GetConstructors(Flags).Single().Invoke(args);
         var single = Create("SessionDialog", window, new[] { "Lab" }, "Lab", sample, false, null);
-        var batch = Create("BatchAuthDialog", window, store, new[] { sample, sample with { Name = "second" } }, "Lab");
+        var other = sample with { Name = "second", Sftp = new SftpSettings() };
+        var batch = Create("BatchAuthDialog", window, store, new[] { sample, other }, "Lab");
         try
         {
             foreach (var dialog in new[] { single, batch })
@@ -31,10 +32,8 @@ internal static partial class TabTests
                 choice.IsSelected = true;
                 if (multiple)
                 {
-                    var enable = (CheckBox)dialog.FindName("ApplySftp");
-                    Check(enable.IsChecked != true && !((Button)dialog.FindName("Review")).IsEnabled,
-                        "SFTP bulk edit is opt-in");
-                    enable.IsChecked = true;
+                    CheckBatchSftp(batch, choice, ssh, sample, other);
+                    continue;
                 }
                 var editor = (UserControl)dialog.FindName("Sftp");
                 T Control<T>(string name) => (T)editor.FindName(name);
@@ -45,7 +44,7 @@ internal static partial class TabTests
                     dialog.Title + " loads saved SFTP settings");
                 folder.Text = "../invalid";
                 ssh.IsSelected = true;
-                var action = (Button)dialog.FindName(multiple ? "Review" : "Save");
+                var action = (Button)dialog.FindName("Save");
                 action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(((TextBlock)dialog.FindName("Error")).Visibility == Visibility.Visible && choice.IsSelected,
                     dialog.Title + " returns to SFTP tab for an unsafe path");
@@ -55,15 +54,51 @@ internal static partial class TabTests
                 Check(Control<TextBlock>("OverwriteHint").Visibility == Visibility.Visible &&
                     Control<StackPanel>("SeparateAccount").Visibility == Visibility.Collapsed,
                     dialog.Title + " warns on overwrite and switches authentication");
-                if (multiple)
-                {
-                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    string summary = ((TextBlock)dialog.FindName("Summary")).Text;
-                    Check(summary.Contains("/test/한글 폴더") && summary.Contains("덮어쓰기") &&
-                        ((Button)dialog.FindName("Save")).Visibility == Visibility.Visible, "SFTP-only batch review");
-                }
             }
         }
         finally { single.Close(); batch.Close(); }
+    }
+
+    private static void CheckBatchSftp(Window dialog, TabItem sftp, TabItem ssh, Profile sample, Profile other)
+    {
+        T Get<T>(string name) => (T)dialog.FindName(name);
+        void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var review = Get<Button>("Review");
+        var folder = Get<TextBox>("SftpFolder");
+        Check(!review.IsEnabled && sftp.IsSelected &&
+            new[] { "FolderChoice", "PathChoice", "DialogChoice", "ConflictChoice", "ConnectionChoice",
+                "SftpAuthChoice", "SftpUserChoice" }.All(n => Get<ComboBox>(n).SelectedIndex == 0),
+            "all SFTP batch fields preserve mixed session values by default");
+        Get<ComboBox>("DialogChoice").SelectedIndex = 2;
+        CaptureSettings((FrameworkElement)dialog.Content, "BatchSftp");
+        Check(review.IsEnabled, "one SFTP choice enables review");
+        Click("Review");
+        var changes = Field(dialog, "reviewed");
+        Profile Preview(Profile profile) => (Profile)changes.GetType().GetMethod("Preview", Flags).Invoke(changes, [profile]);
+        Check(Preview(sample) == sample && Preview(other) == (other with { Sftp = other.Sftp with { HideDialog = true } }) &&
+            !Get<TextBlock>("Summary").Text.Contains("기본 서버 폴더"), "visibility-only review preserves paths and users");
+        Click("Back");
+        Get<ComboBox>("DialogChoice").SelectedIndex = 0;
+        Check(!review.IsEnabled, "reverting the last SFTP change disables review");
+        Get<ComboBox>("FolderChoice").SelectedIndex = 1;
+        folder.Text = "../invalid";
+        ssh.IsSelected = true;
+        Click("Review");
+        Check(Get<TextBlock>("Error").Visibility == Visibility.Visible && sftp.IsSelected,
+            "invalid batch folder returns to SFTP tab");
+        folder.Text = "/test/한글 폴더";
+        Get<ComboBox>("SftpUserChoice").SelectedIndex = 1;
+        Get<TextBox>("SftpUser").Text = "-invalid";
+        Click("Review");
+        Check(Get<TextBlock>("Error").Visibility == Visibility.Visible, "invalid SFTP batch user blocked");
+        Get<ComboBox>("SftpAuthChoice").SelectedIndex = 1;
+        Check(!Get<ComboBox>("SftpUserChoice").IsEnabled && Get<ComboBox>("SftpUserChoice").SelectedIndex == 0,
+            "SSH reuse clears pending separate SFTP user edits");
+        Get<ComboBox>("ConflictChoice").SelectedIndex = 3;
+        Click("Review");
+        string summary = Get<TextBlock>("Summary").Text;
+        Check(summary.Contains("/test/한글 폴더") && summary.Contains("덮어쓰기") &&
+            Get<Border>("WarningPanel").Visibility == Visibility.Visible &&
+            Get<Button>("Save").Visibility == Visibility.Visible, "SFTP-only batch review warns before overwrite");
     }
 }

@@ -116,6 +116,7 @@ internal sealed partial class SessionStore
                 var previous = found && prior.Profile.SameTarget(p) ? prior.Profile : null;
                 var entry = archive.Sessions[i];
                 if (entry.Sftp == null && previous != null) p = p with { Sftp = previous.Sftp };
+                if (found && previous == null) p = p with { Sftp = p.Sftp.ForEdit(prior.Profile, p) };
                 if (entry.KeyIndex is int index)
                 {
                     if (!keyPaths.TryGetValue(index, out string? path))

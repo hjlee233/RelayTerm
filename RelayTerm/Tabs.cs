@@ -14,6 +14,7 @@ public partial class MainWindow
     {
         public SftpSession Transfer { get; } = new();
         public Profile? StoredProfile { get; set; }
+        public Profile? DetachedSession { get; set; }
         public RemoteDirectory Directory => Terminal.Directory;
         public UploadLookup? Preview { get; set; }
         public UploadLookup? PendingDrop { get; set; }
@@ -349,7 +350,32 @@ public partial class MainWindow
     private void ScrollLeft(object sender, RoutedEventArgs e) => TabScroll.ScrollToHorizontalOffset(TabScroll.HorizontalOffset - 180);
     private void TabWheel(object sender, MouseWheelEventArgs e) { TabScroll.ScrollToHorizontalOffset(TabScroll.HorizontalOffset - e.Delta); e.Handled = true; }
     private void CloseActive(object sender, RoutedEventArgs e) { if (active != null) CloseTab(active); }
-    private void Duplicate(object sender, RoutedEventArgs e) { if (active != null) Open(active.Profile); }
+    private void Duplicate(object sender, RoutedEventArgs e) { if (active != null) DuplicateTab(active); }
+    private void DuplicateTab(Tab tab)
+    {
+        if (ResolveTarget(tab, null) is { } profile && tabs.Contains(tab)) Open(profile);
+    }
+
+    // A live shell stays on its original host. A new connection must not
+    // silently follow either a changed saved entry or a stale tab snapshot.
+    private Profile? ResolveTarget(Tab tab, Profile? retry)
+    {
+        var previous = retry ?? tab.Profile;
+        if ((tab.StoredProfile ?? tab.DetachedSession) is not { } original) return previous;
+        var saved = store.Profiles.FirstOrDefault(p =>
+            p.Folder.Equals(original.Folder, StringComparison.OrdinalIgnoreCase) &&
+            p.Name.Equals(original.Name, StringComparison.OrdinalIgnoreCase));
+        if (saved != null && original.SameTarget(saved))
+        {
+            // Preserve a one-off login chosen for just this tab.
+            return tab.DetachedSession != null && previous.SameTarget(saved) ? saved : previous;
+        }
+        var dialog = new ReconnectTargetDialog(this, System.IO.Path.Combine(original.Folder, original.Name),
+            Description(previous), saved == null ? null : Description(saved));
+        if (dialog.ShowDialog() != true) return null;
+        if (dialog.UseSaved) return saved;
+        return previous with { CredentialId = null, Sftp = previous.Sftp with { HideDialog = false } };
+    }
     private void Reconnect(object sender, RoutedEventArgs e) { if (active != null) Restart(active); }
     private bool reconnecting;
     private void Restart(Tab t, Profile? retry = null, string? warning = null)
@@ -361,7 +387,9 @@ public partial class MainWindow
         {
             // Credentials may require a modal dialog. Keep the original pane
             // intact until the user completes it and check ownership again.
-            var next = PrepareTab(retry ?? t.Profile, retry != null, warning, null, t.Id);
+            var profile = ResolveTarget(t, retry);
+            var next = profile == null || closingTabs || !tabs.Contains(t) ? null :
+                PrepareTab(profile, retry != null, warning, null, t.Id);
             if (next == null)
             {
                 if (active == t) t.Terminal.FocusTerminal();
@@ -402,7 +430,7 @@ public partial class MainWindow
         }
 
         var upload = Item("파일 업로드…", () => PickUpload(anchor));
-        Item("탭 복제", () => Open(anchor.Profile));
+        Item("탭 복제", () => DuplicateTab(anchor));
         Item("다시 연결", () => Restart(anchor));
         menu.Items.Add(new Separator());
         Item("닫기", () => CloseTab(anchor));

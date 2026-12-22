@@ -25,8 +25,18 @@ internal partial class LoginDialog : Window
         if (profile.Auth == AuthMode.IntegratedKey) Choice.SelectedItem = IntegratedKey;
         else Choice.SelectedIndex = profile.Auth == AuthMode.Ask ? (int)(key == null ? AuthMode.Password : AuthMode.PublicKey) : (int)profile.Auth;
         Choice.SelectionChanged += (_, _) => { Secret.Clear(); UpdateFields(); };
-        SavePassword.Checked += (_, _) => { Remember.IsChecked = true; Remember.IsEnabled = false; };
-        SavePassword.Unchecked += (_, _) => Remember.IsEnabled = true;
+        bool rememberBeforeSave = false;
+        SavePassword.Checked += (_, _) =>
+        {
+            rememberBeforeSave = Remember.IsChecked == true;
+            Remember.IsChecked = true;
+            Remember.IsEnabled = false;
+        };
+        SavePassword.Unchecked += (_, _) =>
+        {
+            Remember.IsEnabled = true;
+            Remember.IsChecked = rememberBeforeSave;
+        };
         if (warning != null) ShowWarning(warning);
         UpdateFields();
         Loaded += (_, _) =>

@@ -12,11 +12,13 @@ public partial class MainWindow
     private object? Selected => picked.Count > 1 ? null : (Sessions.SelectedItem as TreeViewItem)?.Tag;
     private string SelectedFolder => Selected switch { string folder => folder, Profile p => p.Folder, _ => "" };
 
+    internal static bool IsSettingsError(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException
+        or InvalidDataException or InvalidOperationException or NotSupportedException or JsonException or System.Security.Cryptography.CryptographicException;
+
     private bool RunChange(Action operation)
     {
         try { operation(); return true; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-            or InvalidDataException or InvalidOperationException or NotSupportedException or JsonException or System.Security.Cryptography.CryptographicException)
+        catch (Exception ex) when (IsSettingsError(ex))
         {
             Status.Text = "세션 설정을 처리하지 못했습니다.";
             Alert($"{Status.Text}\n\n{ex.Message}\n\nRelayTerm 설정\n{store.FilePath}");
@@ -40,15 +42,34 @@ public partial class MainWindow
         Status.Text = message;
     }
 
+    // An upload changes only SFTP preferences. Keep the live tree, selection,
+    // search results and any open menu bound to the same updated profile.
+    private void SyncSessionRow(Profile original, Profile updated)
+    {
+        int index = matches.IndexOf(original);
+        if (index < 0) return; // Filtered out. The next search reads from the store.
+        matches[index] = updated;
+        var row = SessionRows(Sessions.Items, false).FirstOrDefault(item => Equals(item.Tag, original));
+        if (row != null) row.Tag = updated;
+    }
+
     private void FillTree(object? selected = null)
     {
         RefreshSavedTransfers();
+        string filter = Search.Text.Trim().Replace('/', '\\');
         var collapsed = folders.Where(t => !t.IsExpanded).Select(t => (string)t.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        SearchSnapshot? restore = null;
+        if (filter.Length != 0) beforeSearch ??= CaptureTree(collapsed);
+        else if (beforeSearch != null)
+        {
+            collapsed = beforeSearch.Collapsed;
+            if (selected == null) restore = beforeSearch;
+            beforeSearch = null;
+        }
         SelectOne(null);
         Sessions.Items.Clear();
         folders.Clear();
         EditItem.IsEnabled = DeleteItem.IsEnabled = false;
-        string filter = Search.Text.Trim().Replace('/', '\\');
         bool Match(string text) => text.Contains(filter, StringComparison.OrdinalIgnoreCase);
         matches = store.Profiles.Where(p => Match(Path.Combine(p.Folder, p.Name)) || Match(p.Host)).ToList();
         var nodes = new Dictionary<string, TreeViewItem>(StringComparer.OrdinalIgnoreCase);
@@ -102,14 +123,15 @@ public partial class MainWindow
             {
                 if (e.ChangedButton != MouseButton.Left || Keyboard.Modifiers != ModifierKeys.None || picked.Count > 1) return;
                 e.Handled = true;
-                Open(profile);
+                Open((Profile)leaf.Tag);
             };
             SelectOnRightClick(leaf);
-            leaf.ContextMenu = SessionMenu(profile);
+            leaf.ContextMenu = SessionMenu(leaf);
             Children(profile.Folder).Add(leaf);
             if (selected is Profile target && profile == target) focus = leaf;
         }
-        if (focus != null)
+        if (restore != null) RestoreTree(restore);
+        else if (focus != null)
         {
             for (var parent = focus.Parent as TreeViewItem; parent != null; parent = parent.Parent as TreeViewItem)
                 parent.IsExpanded = true;
@@ -167,18 +189,19 @@ public partial class MainWindow
         }
     };
 
-    private ContextMenu SessionMenu(Profile p)
+    private ContextMenu SessionMenu(TreeViewItem row)
     {
         var menu = new ContextMenu();
+        Profile Current() => (Profile)row.Tag;
         Control[] single =
         [
-            ActionItem("새 탭에서 연결", () => Open(p), "Enter", "\uE8A7"),
-            ActionItem("세션 설정…", () => EditProfile(p, p.Folder), "F2", "\uE713"),
+            ActionItem("새 탭에서 연결", () => Open(Current()), "Enter", "\uE8A7"),
+            ActionItem("세션 설정…", () => EditProfile(Current(), Current().Folder), "F2", "\uE713"),
             new Separator(),
-            ActionItem("호스트 복사", () => Clipboard.SetText(p.Host), icon: "\uE8C8"),
-            ActionItem("세션 내보내기…", () => ExportScope([p], [], "세션 내보내기"), icon: "\uEDE1"),
+            ActionItem("호스트 복사", () => Clipboard.SetText(Current().Host), icon: "\uE8C8"),
+            ActionItem("세션 내보내기…", () => ExportScope([Current()], [], "세션 내보내기"), icon: "\uEDE1"),
             new Separator(),
-            ActionItem("삭제…", () => Remove(p), "Delete", "\uE74D")
+            ActionItem("삭제…", () => Remove(Current()), "Delete", "\uE74D")
         ];
         var connect = ActionItem("각각 새 탭에서 연결", () => OpenSelected(menu, new RoutedEventArgs()), "Enter", "\uE8A7");
         Control[] multiple =
@@ -217,18 +240,9 @@ public partial class MainWindow
 
     private void EditProfile(Profile? old, string parent)
     {
-        var updated = SessionDialog.EditSession(this, store.Folders, parent, old, out var password, out bool connect);
+        var updated = SessionDialog.EditSession(this, store, parent, old, out bool connect);
         if (updated == null) return;
-        try
-        {
-            if (!RunChange(() =>
-            {
-                if (password != null) updated = store.SaveWithPassword(old, updated, password);
-                else store.SaveSession(old, updated);
-            })) return;
-            RefreshAfterChange($"{updated.Name} 세션을 저장했습니다.", updated);
-        }
-        finally { if (password != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(password); }
+        RefreshAfterChange($"{updated.Name} 세션을 저장했습니다.", updated);
         if (connect) Open(updated);
     }
 

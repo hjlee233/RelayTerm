@@ -1,17 +1,58 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RelayTerm;
 
 internal enum ImportMode { Add, Update, Replace }
 
+// External INI files do not carry saved passwords or RelayTerm SFTP settings.
+internal sealed record ExternalImportImpact(int ChangedTargets, int Passwords, int KeyLinks, int SftpSettings)
+{
+    public static ExternalImportImpact Compare(IReadOnlyList<Profile> current, Catalog incoming, ImportMode mode)
+    {
+        if (mode == ImportMode.Add) return new(0, 0, 0, 0);
+        var next = new Dictionary<string, Profile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in incoming.Profiles)
+        {
+            string path = Path.Combine(profile.Folder, profile.Name);
+            if (!next.TryAdd(path, profile))
+                throw new InvalidDataException($"같은 경로의 세션이 두 개 이상 있습니다. 세션 이름을 확인하세요.\n{path}");
+        }
+        int changed = 0, passwords = 0, keys = 0, sftp = 0;
+        foreach (var old in current)
+        {
+            next.TryGetValue(Path.Combine(old.Folder, old.Name), out var replacement);
+            bool same = replacement != null && old.SameTarget(replacement);
+            if (mode == ImportMode.Update && (replacement == null || same)) continue;
+            if (replacement != null && !same) changed++;
+            if (old.CredentialId != null) passwords++;
+            if (!same && old.Identity != null &&
+                !string.Equals(old.Identity, replacement?.Identity, StringComparison.OrdinalIgnoreCase)) keys++;
+            if (old.Sftp != new SftpSettings() && old.Sftp != replacement?.Sftp) sftp++;
+        }
+        return new(changed, passwords, keys, sftp);
+    }
+
+    public string Summary => $"접속 대상 변경 {ChangedTargets}개  ·  비밀번호 연결 삭제 {Passwords}개  ·  " +
+        $"기존 PEM 연결 해제 {KeyLinks}개  ·  SFTP 설정 초기화 {SftpSettings}개";
+}
+
 internal sealed partial class SessionStore(string configRoot, bool portable, string? credentialRoot = null)
 {
     private sealed record Entry(string Name, string Folder, string Host, int Port, string User, string? Key,
-        AuthMode? Auth = null, Guid? CredentialId = null, SftpSettings? Sftp = null);
+        AuthMode? Auth = null, Guid? CredentialId = null, SftpSettings? Sftp = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CredentialOwner = null);
     private sealed record Document(int Version, string[] Folders, Entry[] Sessions);
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private readonly string root = Path.GetFullPath(configRoot);
+    // A location hint, never an authorization check. The vault remains bound to
+    // Windows user, credential ID and SSH endpoint. No local paths in Config.
+    private readonly string? credentialOwner = portable ? Convert.ToHexString(SHA256.HashData(
+        Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(configRoot)).ToUpperInvariant()))) : null;
+    private readonly HashSet<Guid> foreignCredentials = [];
     private string AppRoot => Path.GetDirectoryName(root)!;
     private string? originalText;
     private bool ready;
@@ -54,6 +95,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             Warnings = [];
             originalText = contents;
             ready = true;
+            if (portable) SeparatePortableCredentials(doc);
             return;
         }
 
@@ -65,6 +107,52 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         originalText = null;
         Commit(seed.Folders, seed.Profiles, initial: true);
         Warnings = seed.Warnings;
+    }
+
+    // Config can be copied to another installation. Give that copy independent
+    // IDs before any edit can retire the original vault entries. Legacy files
+    // have no owner, so treat them as copies too. Never change the source.
+    private void SeparatePortableCredentials(Document doc)
+    {
+        foreignCredentials.Clear();
+        var next = Profiles.ToArray();
+        var staged = new List<Profile>();
+        try
+        {
+            for (int i = 0; i < next.Length; i++)
+            {
+                var old = next[i];
+                if (old.CredentialId is not Guid id || doc.Sessions[i].CredentialOwner == credentialOwner) continue;
+                foreignCredentials.Add(id);
+                byte[]? secret;
+                try { secret = PasswordVault.Read(old, credentialRoot); }
+                catch (InvalidOperationException) { secret = null; }
+                if (secret == null)
+                {
+                    // Another PC, a missing password or an unreadable vault.
+                    // Preserve the reference without claiming or retiring it.
+                    Warnings = [.. Warnings, $"{old.Name}의 저장된 비밀번호를 이 PC에서 사용할 수 없습니다. 다시 입력하세요."];
+                    continue;
+                }
+                try
+                {
+                    var copy = old with { CredentialId = Guid.NewGuid() };
+                    PasswordVault.Store(copy, secret, credentialRoot);
+                    staged.Add(copy);
+                    next[i] = copy;
+                }
+                finally { CryptographicOperations.ZeroMemory(secret); }
+            }
+            if (staged.Count > 0) Commit(Folders, next);
+        }
+        catch
+        {
+            ready = false;
+            foreach (var copy in staged)
+                try { PasswordVault.Delete(copy, credentialRoot); }
+                catch (InvalidOperationException) { Warnings = [.. Warnings, "분리 중 생성한 비밀번호 파일을 정리하지 못했습니다."]; }
+            throw;
+        }
     }
 
     internal Catalog ReadImport(string source)
@@ -143,7 +231,8 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         if (!initial && !ready) throw new InvalidOperationException("설정을 새로 고친 후 다시 시도하세요.");
         Validate(folders, profiles);
         var doc = new Document(1, folders.ToArray(), profiles.Select(p =>
-            new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId, p.Sftp)).ToArray());
+            new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId, p.Sftp,
+                p.CredentialId is Guid id && !foreignCredentials.Contains(id) ? credentialOwner : null)).ToArray());
         string text = JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
         // Serialize writers across app instances, then reject any stale in-memory view.
         using var guard = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
@@ -171,6 +260,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         ready = true;
         foreach (var old in previous.Where(p => p.CredentialId != null))
         {
+            if (foreignCredentials.Contains(old.CredentialId!.Value)) continue;
             if (profiles.Any(p => p.CredentialId == old.CredentialId && p.SameTarget(old))) continue;
             try { PasswordVault.Delete(old, credentialRoot); }
             catch (InvalidOperationException) { Warnings = [.. Warnings, "이전 암호화 비밀번호 파일을 정리하지 못했습니다."]; }

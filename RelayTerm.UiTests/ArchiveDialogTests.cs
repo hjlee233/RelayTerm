@@ -55,6 +55,27 @@ internal static partial class TabTests
         storeType.GetMethod("Load", Flags).Invoke(store, [null]);
         var sample = new Profile("demo", "Lab", ShellKind.Ssh, "demo.invalid", 22, "test",
             Path.Combine(root, "fixture.pem")) { Auth = AuthMode.Password, CredentialId = Guid.NewGuid() };
+        var incoming = new Catalog([new Profile("demo", "Lab", ShellKind.Ssh, "other.invalid", 2222, "test")], []);
+        var preview = (Window)app.GetType("RelayTerm.ImportDialog", true).GetConstructors(Flags).Single().Invoke(
+            [root, new[] { sample with { Sftp = new SftpSettings("~/demo") } }, incoming]);
+        try
+        {
+            var add = (RadioButton)preview.FindName("Add");
+            var apply = (Button)preview.FindName("Apply");
+            Check(add.IsChecked == true && Equals(apply.Content, "가져오기"), "external import keeps add-only default");
+            ((RadioButton)preview.FindName("Update")).IsChecked = true;
+            var surface = (FrameworkElement)preview.Content;
+            surface.Measure(new Size(636, 584));
+            surface.Arrange(new Rect(0, 0, 636, 584));
+            CaptureSettings(surface, "ExternalImport");
+            string text = ((TextBlock)preview.FindName("Description")).Text;
+            string conflict = (string)((ListBox)preview.FindName("ConflictItems")).Items[0];
+            Check(conflict.Contains("test@demo.invalid:22") && conflict.Contains("test@other.invalid:2222") &&
+                  text.Contains("비밀번호 연결 삭제 1개") && text.Contains("PEM 연결 해제 1개") &&
+                  text.Contains("SFTP 설정 초기화 1개") && Equals(apply.Content, "업데이트 확인…"),
+                  "external update preview compares targets and warns of credentials and SFTP reset");
+        }
+        finally { preview.Close(); }
         storeType.GetProperty("Profiles").SetValue(store, new[] { sample });
         storeType.GetProperty("Folders").SetValue(store, new[] { "Lab", @"Lab\Empty" });
         var dialog = (Window)dialogType.GetConstructors(Flags).Single().Invoke(

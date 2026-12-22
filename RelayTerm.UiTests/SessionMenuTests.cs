@@ -74,7 +74,7 @@ internal static partial class TabTests
         foreach (var sample in new[] { plain, key })
         {
             var password = sample with { Auth = AuthMode.Password, CredentialId = Guid.NewGuid() };
-            SessionActions((ContextMenu)Call("SessionMenu", password), sample.Name + " with saved password");
+            SessionActions((ContextMenu)Call("SessionMenu", new TreeViewItem { Tag = password }), sample.Name + " with saved password");
         }
 
         first.IsSelected = true;
@@ -84,6 +84,19 @@ internal static partial class TabTests
             "multiple selection disables single-target actions");
         Call("PickSession", second, ModifierKeys.Control);
         var edit = SessionActions(first.ContextMenu, "back to single session")[1];
+        // Simulate the store changing under an already-created tree and context menu.
+        var original = plain;
+        plain = plain with { Sftp = new SftpSettings("~/after-upload", HideDialog: true) };
+        profiles.SetValue(store, new[] { plain, key });
+        Call("SyncSessionRow", original, plain);
+        Check(Equals(first.Tag, plain) && ((List<Profile>)Field(window, "matches"))[0] == plain &&
+            ((List<Profile>)Call("SelectedProfiles")).SequenceEqual(new[] { plain }),
+            "saved upload preferences refresh the selected row and search result in place");
+        store.GetType().GetMethod("ArchiveScope", Flags).Invoke(store, [new[] { (Profile)first.Tag }, Array.Empty<string>()]);
+        lab.IsSelected = true;
+        Check(((List<Profile>)Call("SelectedProfiles")).SequenceEqual(new[] { plain, key }),
+            "folder selection uses the updated profile exactly once after upload");
+        first.IsSelected = true;
         var before = File.ReadAllBytes(file);
         var inspect = window.Dispatcher.InvokeAsync(() =>
         {
@@ -102,10 +115,29 @@ internal static partial class TabTests
                 var folder = (TextBox)editor.FindName("Folder");
                 Check(folder.IsVisible && folder.Text == plain.Sftp.Folder && !host.IsVisible,
                     "SFTP tab displays the same profile's upload settings");
+                var hide = (CheckBox)editor.FindName("HideDialog");
+                Check(!hide.IsVisible && ((TextBlock)editor.FindName("TargetHint")).IsVisible,
+                    "changing SSH host replaces automatic mode with a notice");
+                host.Text = plain.Host;
+                Check(hide.Visibility == Visibility.Visible && hide.IsChecked == true,
+                    "undoing the host change restores the original upload preference");
+                host.Text = "changed.invalid";
                 CaptureSettings((FrameworkElement)dialog.Content, "SftpSettings");
                 folder.Text = "~/changed";
+                var name = (TextBox)dialog.FindName("ItemName");
+                var save = (Button)dialog.FindName("Save");
+                var error = (TextBlock)dialog.FindName("Error");
+                name.Text = key.Name.ToUpperInvariant();
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(dialog.IsVisible && error.Text.Contains("같은 이름") && host.Text == "changed.invalid" &&
+                    folder.Text == "~/changed", "duplicate name leaves SSH and SFTP edits available");
+                name.Text = "unique";
+                using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+                    save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(dialog.IsVisible && error.Text.Contains("저장하지 못했습니다") && name.Text == "unique" &&
+                    folder.Text == "~/changed", "write failure keeps settings open for retry");
             }
-            finally { dialog.DialogResult = false; }
+            finally { if (dialog.IsVisible) dialog.DialogResult = false; }
         }, DispatcherPriority.Background);
         edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(inspect.Task.IsCompleted, "session settings opened modally");
@@ -114,6 +146,23 @@ internal static partial class TabTests
               ((IEnumerable<string>)folders.GetValue(store)).SequenceEqual(new[] { "Lab" }) &&
               before.SequenceEqual(File.ReadAllBytes(file)) && tree.SelectedItem == first && Headers.Length == 0,
               "cancel preserves both profiles, folders, saved data, selection and tabs");
+
+        var search = Find<TextBox>("Search");
+        Call("PickSession", second, ModifierKeys.Control);
+        search.Text = "plain.invalid";
+        search.Text = "not-found";
+        search.Clear();
+        Check(((List<Profile>)Call("SelectedProfiles")).SequenceEqual(new[] { plain, key }),
+            "clearing search restores the original multi-selection");
+        lab = (TreeViewItem)tree.Items[0];
+        lab.IsSelected = true;
+        lab.IsExpanded = false;
+        search.Text = "plain";
+        Check(((TreeViewItem)tree.Items[0]).IsExpanded, "filter expands a collapsed matching folder");
+        search.Clear();
+        lab = (TreeViewItem)tree.Items[0];
+        Check(!lab.IsExpanded && lab.IsSelected, "clearing search restores collapsed and selected folder");
+        lab.IsExpanded = true;
 
         var login = (Window)typeof(MainWindow).Assembly.GetType("RelayTerm.LoginDialog", true)
             .GetConstructors(Flags).Single().Invoke(new object[] { window, key with { Auth = AuthMode.IntegratedKey }, true, null });
@@ -131,6 +180,16 @@ internal static partial class TabTests
             using var cleared = secret.SecurePassword;
             Check(cleared.Length == 0 && rememberSecret.Visibility == Visibility.Visible,
                 "switching authentication never passes the key passphrase to password login");
+            var remember = (CheckBox)login.FindName("Remember");
+            rememberSecret.IsChecked = true;
+            Check(remember.IsChecked == true && !remember.IsEnabled, "saving a password also retains the account");
+            rememberSecret.IsChecked = false;
+            Check(remember.IsEnabled && remember.IsChecked == false, "undo password save restores one-time login");
+            remember.IsChecked = true;
+            rememberSecret.IsChecked = true;
+            choice.SelectedItem = login.FindName("IntegratedKey");
+            Check(rememberSecret.IsChecked == false && remember.IsEnabled && remember.IsChecked == true,
+                "changing authentication preserves an explicit choice to remember the account");
         }
         finally { login.Close(); }
 

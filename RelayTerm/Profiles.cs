@@ -29,7 +29,7 @@ public sealed record SftpSettings(string Folder = "~", bool PreferCurrent = true
 
     // A silent transfer must be confirmed again after an SSH endpoint edit.
     internal SftpSettings ForEdit(Profile original, Profile updated) =>
-        HideDialog && this == original.Sftp && !original.SameTarget(updated)
+        HideDialog && !original.SameTarget(updated)
             ? this with { HideDialog = false } : this;
 }
 

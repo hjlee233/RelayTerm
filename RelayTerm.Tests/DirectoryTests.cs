@@ -50,13 +50,32 @@ internal static partial class Program
         Check(lookup.Result.Result is { Path: "~", Confirm: true }, "Late reply replaced the fallback.");
     }
 
+    private static void ChangedArchiveTarget()
+    {
+        using var source = new Fixture();
+        var origin = ArchiveStoreFor(source);
+        var saved = Saved with { Folder = "", Sftp = CustomSftp };
+        origin.SaveSession(null, saved);
+        using var archive = origin.CreateArchive([saved], [], false, false);
+        foreach (var mode in new[] { ImportMode.Update, ImportMode.Replace })
+        {
+            using var target = new Fixture();
+            var store = ArchiveStoreFor(target);
+            store.SaveSession(null, saved with { Host = "previous.invalid", Sftp = new() });
+            store.RestoreArchive(archive, mode);
+            Check(store.Profiles.Single().Sftp == (CustomSftp with { HideDialog = false }),
+                "An archive overwriting a different host enabled automatic uploads.");
+        }
+    }
+
     private static void DirectoryRevalidation()
     {
         var osc = new RemoteDirectory();
         foreach (string enter in new[] { "\r", "\n", "\x1b[13;28;13;1;0;1_" })
         {
             osc.Observe("\x1b]7;file://other.example/srv/test\a");
-            Check(osc.MatchesHost("OTHER.example") && !osc.MatchesHost("first.example"), "Host mismatch ignored.");
+            Check(osc.CurrentFor("OTHER.example") == "/srv/test" && osc.CurrentFor("first.example") == null,
+                "A nested host's working directory leaked into the outer upload destination.");
             osc.ObserveInput(enter);
             Check(osc.Current == null, "Previous directory reused across a command.");
         }
