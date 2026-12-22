@@ -79,7 +79,7 @@
       <MenuItem Header="전체 세션 내보내기…" Click="ExportAll"/>
       <MenuItem Header="선택 항목 내보내기…" x:Name="ExportPicked" Click="ExportSelection" IsEnabled="False"/>
       <MenuItem Header="세션 파일 가져오기…" Click="ImportArchive"/>
-      <MenuItem Header="외부 설정 가져오기…" Click="ImportFolder"/>
+      <MenuItem Header="외부 설정 가져오기…" Click="ImportFolder" ToolTip="외부 INI 설정이 있는 Sessions 폴더 또는 상위 폴더 선택"/>
       <MenuItem Header="RelayTerm 설정 정보" Click="ShowImport"/>
      </MenuItem>
      <MenuItem Header="창(_W)">
@@ -143,7 +143,7 @@
     <DockPanel Grid.Row="1" Margin="5,2,5,3">
      <Button DockPanel.Dock="Right" x:Name="DeleteItem" Content="&#xE74D;" Style="{StaticResource Small}" Click="DeleteSelected" ToolTip="삭제 (Delete)" AutomationProperties.Name="삭제"/>
      <Button DockPanel.Dock="Right" x:Name="EditItem" Content="&#xE70F;" Style="{StaticResource Small}" Click="EditSelected" ToolTip="세션 설정 (F2)" AutomationProperties.Name="세션 설정"/>
-     <Button DockPanel.Dock="Right" x:Name="ImportItem" Content="가져오기" Padding="5,3" Click="ImportFolder" ToolTip="외부 INI 설정 폴더 선택" AutomationProperties.Name="외부 설정 가져오기"/>
+     <Button DockPanel.Dock="Right" x:Name="ImportItem" Content="가져오기" Padding="5,3" Click="ImportArchive" ToolTip="RelayTerm에서 내보낸 세션 파일(.relayterm) 가져오기" AutomationProperties.Name="RelayTerm 세션 파일 가져오기"/>
      <Button x:Name="AddSession" Padding="5,3" Click="NewSession" Foreground="{DynamicResource Link}" Content="+ 새 세션"/>
      <Button x:Name="AddFolder" Padding="6,3" Click="NewFolder" Content="새 폴더"/>
     </DockPanel>
