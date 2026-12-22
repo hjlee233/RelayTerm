@@ -15,6 +15,7 @@ public partial class MainWindow
         public SftpSession Transfer { get; } = new();
         public Profile? StoredProfile { get; set; }
         public Profile? DetachedSession { get; set; }
+        public bool ExcludeFromGroupSend { get; set; }
         public RemoteDirectory Directory => Terminal.Directory;
         public UploadLookup? Preview { get; set; }
         public UploadLookup? PendingDrop { get; set; }
@@ -298,12 +299,36 @@ public partial class MainWindow
         UpdateUi();
     }
 
+    private static bool CanRestart(TerminalPane? pane) =>
+        pane is { IsRunning: false, State: "종료" or "실행 실패" };
+
+    // Font size, full-screen mode and the session list can change without
+    // a tab transition. Re-evaluate these actions when the menu opens too.
+    private void RefreshMenuActions(object sender, RoutedEventArgs e) => UpdateMenuActions();
+
+    private void UpdateMenuActions()
+    {
+        var pane = active?.Terminal;
+        KeyCloseTab.IsEnabled = DuplicateMenu.IsEnabled = pane != null;
+        ReconnectMenu.IsEnabled = CanRestart(pane);
+        KeyNextTab.IsEnabled = KeyPreviousTab.IsEnabled = tabs.Count > 1;
+        ExportAllMenu.IsEnabled = store.Profiles.Count > 0 || store.Folders.Count > 0;
+
+        // Ended terminals keep their last output. A failed start shows only an error panel.
+        bool output = pane is { State: "실행 중" or "종료" };
+        KeyCopy.IsEnabled = KeySearch.IsEnabled = ClearScreenMenu.IsEnabled = output;
+        KeyPaste.IsEnabled = pane?.IsRunning == true;
+        KeyZoomIn.IsEnabled = output && pane!.TerminalFontSize < 36;
+        KeyZoomOut.IsEnabled = output && pane!.TerminalFontSize > 8;
+        KeyZoomReset.IsEnabled = output && pane!.TerminalFontSize != 12;
+        CycleShellMenu.IsEnabled = pane is { IsSsh: true, IsRunning: true, IsFullScreen: false };
+        UploadMenu.IsEnabled = active != null && CanUpload(active);
+    }
+
     private void UpdateUi()
     {
         Welcome.Visibility = WelcomeLabel.Visibility = LandingArtwork.Visibility = Shown(tabs.Count == 0);
-        KeySearch.IsEnabled = KeyZoomIn.IsEnabled = KeyZoomOut.IsEnabled = KeyZoomReset.IsEnabled = active != null;
-        CycleShellMenu.IsEnabled = active?.Terminal is { IsSsh: true, IsRunning: true };
-        UploadMenu.IsEnabled = active != null && CanUpload(active);
+        UpdateMenuActions();
         Summary.Text = $"실행 중 {tabs.Count(t => t.Terminal.IsRunning)}   /   열린 탭 {tabs.Count}";
         LayoutLabel.Text = $"표시 {visible.Count}   ·   전체 {tabs.Count}     |     UTF-8";
         foreach (var t in tabs)
@@ -381,7 +406,7 @@ public partial class MainWindow
     private void Restart(Tab t, Profile? retry = null, string? warning = null)
     {
         if (closingTabs || reconnecting || !tabs.Contains(t)) return;
-        if (t.Terminal.IsRunning || t.Terminal.State is "시작 중" or "인증 중") { Status.Text = "종료된 탭만 다시 연결할 수 있습니다."; return; }
+        if (!CanRestart(t.Terminal)) { Status.Text = "종료된 탭만 다시 연결할 수 있습니다."; return; }
         reconnecting = true;
         try
         {
@@ -404,6 +429,7 @@ public partial class MainWindow
             CancelTabDrag();
             var layout = visible.Select(tab => tab == t ? next : tab).ToArray();
             var previous = active;
+            next.ExcludeFromGroupSend = t.ExcludeFromGroupSend;
             next.Terminal.Zoom(t.Terminal.TerminalFontSize - next.Terminal.TerminalFontSize);
             tabs.RemoveAt(index);
             DetachTabs([t]);
@@ -431,7 +457,7 @@ public partial class MainWindow
 
         var upload = Item("파일 업로드…", () => PickUpload(anchor));
         Item("탭 복제", () => DuplicateTab(anchor));
-        Item("다시 연결", () => Restart(anchor));
+        var reconnect = Item("다시 연결", () => Restart(anchor));
         menu.Items.Add(new Separator());
         Item("닫기", () => CloseTab(anchor));
         var left = Item("왼쪽 탭 닫기", () => CloseRange(anchor, TabRange.Left));
@@ -442,6 +468,7 @@ public partial class MainWindow
         {
             int index = tabs.IndexOf(anchor);
             upload.IsEnabled = CanUpload(anchor);
+            reconnect.IsEnabled = CanRestart(anchor.Terminal);
             left.IsEnabled = index > 0;
             right.IsEnabled = index >= 0 && index < tabs.Count - 1;
             others.IsEnabled = index >= 0 && tabs.Count > 1;

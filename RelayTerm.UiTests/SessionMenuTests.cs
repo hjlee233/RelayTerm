@@ -46,6 +46,11 @@ internal static partial class TabTests
             Identity = Path.Combine(AppContext.BaseDirectory, "fixture.pem") };
         var profiles = store.GetType().GetProperty("Profiles");
         var folders = store.GetType().GetProperty("Folders");
+        profiles.SetValue(store, Array.Empty<Profile>());
+        folders.SetValue(store, Array.Empty<string>());
+        Call("FillTree", new object[] { null });
+        Check(Find<TextBlock>("EmptyList").IsVisible && Find<TextBlock>("EmptyList").Text.Contains(".relayterm"),
+            "empty list explains how to import a RelayTerm file");
         profiles.SetValue(store, new[] { plain, key });
         folders.SetValue(store, new[] { "Lab" });
         Call("FillTree", plain);

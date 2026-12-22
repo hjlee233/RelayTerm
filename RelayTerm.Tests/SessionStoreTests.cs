@@ -30,6 +30,14 @@ internal static partial class Program
         }
         using var source = new Fixture();
         using var install = new Fixture();
+        using (var missingKey = new Fixture())
+        {
+            missingKey.Add("missing", Session + "\r\nS:\"Identity Filename V2\"=" + Path.Combine(missingKey.Root, "missing.pem"));
+            var incoming = Catalog.Load(missingKey.Root);
+            Check(incoming.Profiles.Single().Auth == AuthMode.Ask &&
+                incoming.Warnings.Single().Contains("연결할 때 인증 방식을 선택"),
+                "A missing PEM must explain the new session's actual login prompt.");
+        }
         source.Add("original", Session);
         var before = source.Snapshot();
         var store = OpenStore(install, source);

@@ -61,7 +61,9 @@
       <TabItem Header="단축키">
         <DockPanel>
           <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,10"
-                     Text="변경할 단축키를 클릭한 뒤 Ctrl 또는 Alt를 포함한 조합을 누르세요. Esc를 누르면 변경을 취소합니다."/>
+                     Text="단축키를 클릭한 뒤 Ctrl 또는 Alt를 포함한 조합을 누르세요. Esc로 취소합니다. 세션 목록의 Ctrl+A와 입력란의 기본 편집 키는 우선 적용됩니다."/>
+          <TextBlock DockPanel.Dock="Top" x:Name="ScopeHint" Style="{StaticResource Hint}" Margin="0,0,0,10"
+                     Foreground="{DynamicResource Link}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="Rows" Margin="0,0,7,0"/>
           </ScrollViewer>

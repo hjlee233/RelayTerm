@@ -7,6 +7,11 @@ internal static partial class Program
     {
         var settings = new InputSettings();
         const ModifierKeys ctrl = ModifierKeys.Control, both = ModifierKeys.Control | ModifierKeys.Shift;
+        Check(new[] { Key.A, Key.C, Key.X, Key.V, Key.Z, Key.Y, Key.Insert, Key.Home, Key.End }
+                  .All(key => InputChord.From(key, ctrl).IsTextEditing()) &&
+              InputChord.From(Key.Home, both).IsTextEditing() &&
+              !InputChord.From(Key.C, both).IsTextEditing() && !InputChord.From(Key.F, both).IsTextEditing(),
+              "Focus-specific editing shortcuts must coexist with application shortcuts.");
         Check(settings.Match(Key.Tab, ModifierKeys.None) == InputAction.None &&
               settings.Match(Key.Tab, ModifierKeys.Shift) == InputAction.None &&
               settings.Match(Key.Tab, ctrl) == InputAction.NextTab &&

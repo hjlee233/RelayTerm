@@ -140,8 +140,9 @@ public partial class MainWindow
         }
         SessionCount.Text = matches.Count.ToString();
         EmptyList.Visibility = Shown(Sessions.Items.Count == 0);
-        EmptyList.Text = filter.Length > 0 ? "검색 결과가 없습니다." : "새 세션을 만들거나 외부 설정을 가져오세요.";
-        ImportStatus.Content = store.Warnings.Count > 0 ? $"가져오기 경고 {store.Warnings.Count}개  ·  자세히"
+        EmptyList.Text = filter.Length > 0 ? "검색 결과가 없습니다."
+            : "‘새 세션’으로 시작하거나\n‘가져오기’에서 .relayterm 파일을 여세요.";
+        ImportStatus.Content = store.Warnings.Count > 0 ? $"설정 경고 {store.Warnings.Count}개  ·  자세히"
             : store.Portable ? "RelayTerm  ·  포터블 설정" : "RelayTerm  ·  내 설정";
         ImportStatus.ToolTip = store.FilePath;
     }
@@ -298,7 +299,7 @@ public partial class MainWindow
 
     private void ShowImport(object sender, RoutedEventArgs e) =>
         Alert($"현재 설정\n{store.FilePath}\n\n세션 {store.Profiles.Count}개  ·  폴더 {store.Folders.Count}개  ·  키 지정 {store.Profiles.Count(p => p.Identity != null)}개\n\n" +
-            "편집한 내용은 RelayTerm에서만 관리합니다. 세션 메뉴에서 원본을 다시 가져올 수 있습니다.\n" +
+            "세션 목록의 ‘가져오기’에서 .relayterm 파일을 여세요. INI 폴더는 ‘세션 → 외부 설정 가져오기’에서 선택하세요.\n" +
             "삭제, 일괄 설정 및 다시 가져오기 전의 설정은 Backups에 보관합니다. 비밀번호는 백업하지 않습니다.\n" +
             string.Join("\n", store.Warnings.Take(12)) + (store.Warnings.Count > 12 ? $"\n외 {store.Warnings.Count - 12}건" : ""));
 }

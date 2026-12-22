@@ -22,7 +22,8 @@
      <Button x:Name="Stop" Content="닫기" Click="StopClick" MinWidth="76" Margin="0,0,8,0"/>
      <Button x:Name="Send" Content="업로드" Style="{StaticResource Accent}" MinWidth="90" Click="SendClick" IsEnabled="False"/>
     </StackPanel>
-    <CheckBox x:Name="AutoClose" Content="완료 후 창 닫기" VerticalAlignment="Center" VerticalContentAlignment="Center"/>
+    <CheckBox x:Name="AutoClose" Content="모두 전송되면 이 창 닫기" VerticalAlignment="Center" VerticalContentAlignment="Center"
+              ToolTip="이번 업로드에만 적용합니다. 건너뛴 파일이나 오류가 있으면 결과를 표시합니다."/>
    </DockPanel>
   </Border>
   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -84,12 +85,15 @@
       <TextBlock Text="기본 폴더" Margin="0,0,12,0"/>
       <Border Style="{StaticResource Input}"><TextBox x:Name="DefaultFolder" AutomationProperties.Name="SFTP 기본 폴더"/></Border>
      </DockPanel>
-     <CheckBox x:Name="HideNext" Content="앞으로 이 창 숨기기" Margin="0,12,0,2" VerticalContentAlignment="Center"/>
+     <CheckBox x:Name="HideNext" Content="다음부터 파일을 끌어 놓을 때 업로드 창 숨기기"
+               Margin="0,12,0,2" VerticalContentAlignment="Center"
+               ToolTip="다음 드래그 앤 드롭에 적용합니다. 파일 메뉴로 업로드할 때는 항상 창을 표시합니다."/>
      <TextBlock x:Name="Policy"  TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource Mute}"/>
     </StackPanel>
     <ProgressBar x:Name="Bar" Margin="0,16,0,8" Height="6" Maximum="1" Background="{DynamicResource Line}" BorderThickness="0" Foreground="{DynamicResource Teal}"/>
     <TextBlock x:Name="Feedback" TextWrapping="Wrap"/>
-    <TextBlock x:Name="Detail" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Mute}"/>
+    <TextBlock x:Name="Detail" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+               FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Mute}"/>
    </StackPanel>
   </ScrollViewer>
  </DockPanel>

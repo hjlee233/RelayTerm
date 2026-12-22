@@ -62,12 +62,6 @@ public partial class MainWindow : Window
     }
     private void TreeKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            SelectAllSessions();
-            return;
-        }
         if (picked.Count > 1 && e.Key is Key.F2 or Key.Delete)
         {
             e.Handled = true;
@@ -143,10 +137,19 @@ public partial class MainWindow : Window
     private void HandleKeys(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        var action = inputOptions.Match(key, Keyboard.Modifiers);
-        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase &&
-            Keyboard.Modifiers == ModifierKeys.Control && key is Key.C or Key.X or Key.V or Key.A or Key.Z or Key.Y)
-            return; // A reassigned terminal shortcut must not steal standard text editing.
+        var modifiers = Keyboard.Modifiers;
+        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase && InputChord.From(key, modifiers).IsTextEditing())
+            return;
+        // PreviewKeyDown runs before the tree's KeyDown. Resolve local selection
+        // here so a remapped global action cannot consume Ctrl+A first.
+        if (key == Key.A && modifiers == ModifierKeys.Control && e.OriginalSource is Visual source &&
+            (source == Sessions || Sessions.IsAncestorOf(source)))
+        {
+            e.Handled = true;
+            SelectAllSessions();
+            return;
+        }
+        var action = inputOptions.Match(key, modifiers);
         if (action is InputAction.Copy or InputAction.Paste)
         {
             // WPF text fields must never send clipboard data to a session.
@@ -270,16 +273,16 @@ public partial class MainWindow : Window
     private bool Confirm(string message) => MessageBox.Show(this, message, "RelayTerm", MessageBoxButton.YesNo,
         MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
     private void Help(object sender, RoutedEventArgs e) =>
-        Alert("왼쪽에서 새 세션 또는 새 폴더를 누르세요. F2로 편집·이동하고 Delete로 삭제할 수 있습니다.\n\n" +
+        Alert("왼쪽에서 새 세션 또는 새 폴더를 만드세요. 한 항목을 선택하고 F2로 편집·이동하거나 Delete로 삭제하세요.\n\n" +
             "보기 → 테마에서 솔루션 UI, 사이버펑크, 매트릭스 CLI를 선택하세요. 선택한 테마는 다음 실행에도 유지됩니다.\n\n" +
             "세션을 우클릭하고 ‘세션 설정’을 열어 SSH와 SFTP를 설정하세요. 이번 연결에서만 인증 방식을 바꾸려면 상단 세션 메뉴의 ‘다른 인증으로 연결’을 선택하세요.\n\n" +
-            "폴더 전체 또는 Ctrl·Shift로 여러 세션을 선택하고 일괄 설정을 누르세요. SSH 인증과 SFTP 업로드를 따로 설정할 수 있습니다. 목록에서 Ctrl+A는 검색 결과 전체를 선택합니다.\n\n" +
+            "폴더를 선택하거나 Ctrl 또는 Shift를 누른 채 여러 세션을 클릭한 뒤 ‘일괄 설정’에서 변경할 항목만 지정하세요. 세션 목록의 Ctrl+A는 단축키를 바꿔도 검색 결과 전체를 선택합니다.\n\n" +
             "세션 메뉴에서 전체 또는 선택 항목을 .relayterm 파일로 내보낼 수 있습니다. 파일을 복원하려면 세션 목록 상단의 ‘가져오기’를 누르세요. 외부 INI 폴더는 ‘세션 → 외부 설정 가져오기’에서 선택하세요.\n\n" +
             "세션을 두 번 클릭하거나 빠른 연결에 user@host:port를 입력하세요.\n\n" +
             "폴더나 여러 세션을 선택하고 Enter를 누르면 각각 새 탭에서 연결합니다. 탭을 좌우로 끌어 순서를 바꾸거나 우클릭으로 다른 탭, 왼쪽·오른쪽 또는 모든 탭을 닫을 수 있습니다.\n\n" +
             "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
-            "끊어진 SSH 탭의 터미널에서 Enter를 누르면 같은 자리에서 다시 연결합니다.\n\n" +
+            "끊어진 SSH 탭에서 Enter를 누르면 같은 자리에서 다시 연결합니다. 저장된 접속 대상이 바뀌면 연결할 주소를 선택하세요.\n\n" +
             "모든 세션은 숨겨진 탭과 로컬 셸도 포함합니다. 앱 실행 후 처음 선택할 때만 경고하며 이후 명령은 바로 전송합니다.\n\n" +
-            "실행 중 표시는 셸 또는 SSH 프로세스 상태입니다. 로그인 완료 여부는 터미널에서 확인하세요. 비밀번호는 하단 입력창에 넣지 마세요.\n\n" +
+            "로그인 미확인 탭은 전송 대상 버튼에서 제외할 수 있습니다. 비밀번호는 해당 터미널에 직접 입력하세요. 전송 실패 시 실패한 탭만 선택해 다시 보낼 수 있습니다.\n\n" +
             "편집 메뉴에서 터미널 출력 검색과 키보드 및 마우스 설정을 이용하세요. Ctrl+휠로 글꼴 크기를 조절합니다.");
 }

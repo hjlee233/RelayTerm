@@ -162,6 +162,16 @@ internal partial class UploadDialog : Window
         Credentials.IsEnabled = connection == null;
         FinishedStep?.Invoke();
         if (closing) Close();
+        else if (completed)
+        {
+            Form.Visibility = AutoClose.Visibility = Send.Visibility = Visibility.Collapsed;
+            if (background)
+            {
+                background = false;
+                Show();
+            }
+            Stop.Focus();
+        }
     }
 
     internal void Cancel()
@@ -296,34 +306,29 @@ internal partial class UploadDialog : Window
                 Feedback.Text = $"{p.Completed:N0}개 전송   ·   {p.Skipped:N0}개 건너뜀   ·   {Size(p.Bytes)}   ·   {Size((long)(p.Bytes / Math.Max(.1, timer.Elapsed.TotalSeconds)))}/s";
             });
             int skipped = 0;
+            var skippedPaths = new List<string>();
+            OverwriteChoice Skip(string path)
+            {
+                skipped++;
+                if (skippedPaths.Count < 100) skippedPaths.Add(path);
+                return OverwriteChoice.Skip;
+            }
             OverwriteChoice Conflict(string path) => Dispatcher.Invoke(() =>
             {
                 if (closing || token.IsCancellationRequested) return OverwriteChoice.Cancel;
                 if (settings.Conflict == SftpConflict.Replace) return OverwriteChoice.Replace;
-                if (settings.Conflict == SftpConflict.Skip) { skipped++; return OverwriteChoice.Skip; }
+                if (settings.Conflict == SftpConflict.Skip) return Skip(path);
                 var answer = MessageBox.Show(background ? Owner : this, $"{Address.Text}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
                     "덮어쓰기 확인", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No);
-                if (answer == MessageBoxResult.No) skipped++;
                 return answer switch { MessageBoxResult.Yes => OverwriteChoice.Replace,
-                    MessageBoxResult.No => OverwriteChoice.Skip, _ => OverwriteChoice.Cancel };
+                    MessageBoxResult.No => Skip(path), _ => OverwriteChoice.Cancel };
             });
             bool detected = initialLocation.Source is PathSource.Shell or PathSource.Linux &&
                 destination == initialLocation.Path;
+            var resolved = UploadTransfer.Destination(client.WorkingDirectory, destination);
             await Task.Run(() => UploadTransfer.RunAsync(client, plan, destination, progress, Conflict, token,
                 requireExistingRoot: detected));
-            completed = true;
-            Bar.Value = 1;
-            Feedback.Text = $"완료   ·   파일 {plan.FileCount - skipped:N0}개 전송   ·   {skipped:N0}개 건너뜀";
-            Detail.Text = UploadTransfer.Destination(client.WorkingDirectory, destination);
-            ProgressChanged?.Invoke($"{Feedback.Text}   ·   {Detail.Text}", 1);
-            if (!closing && settings != target.Sftp)
-            {
-                remember(settings);
-                session.Applied(settings);
-            }
-            if (background || settings.HideDialog || AutoClose.IsChecked == true && skipped == 0) closing = true;
-            if (!settings.KeepAlive) session.Reset();
-            connection = null;
+            CompleteUpload(settings, resolved, skipped, skippedPaths);
         }
         catch (Exception ex)
         {
@@ -340,9 +345,34 @@ internal partial class UploadDialog : Window
         finally { End(); }
     }
 
+    private void CompleteUpload(SftpSettings settings, string destination, int skipped, IReadOnlyList<string> skippedPaths)
+    {
+        // The transfer cannot be retried, even if saving the next-drop preference fails.
+        completed = true;
+        Bar.Value = 1;
+        Feedback.Text = $"완료   ·   파일 {plan!.FileCount - skipped:N0}개 전송   ·   {skipped:N0}개 건너뜀";
+        Detail.Text = destination;
+        if (skipped > 0)
+        {
+            Summary.Text = $"같은 이름이 있어 건너뛴 파일 {skipped:N0}개";
+            Files.Text = string.Join("\n", skippedPaths) + (skipped > skippedPaths.Count
+                ? $"\n외 {skipped - skippedPaths.Count:N0}개" : "");
+        }
+        ProgressChanged?.Invoke($"{Feedback.Text}   ·   {destination}", 1);
+        connection = null;
+        if (!settings.KeepAlive) session.Reset();
+        if (!closing && settings != target.Sftp)
+        {
+            remember(settings);
+            session.Applied(settings);
+        }
+        // HideDialog is exclusively for future drops. A skip always needs a visible result.
+        if (skipped == 0 && (background || AutoClose.IsChecked == true)) closing = true;
+    }
+
     private void Failure(Exception ex)
     {
-        Detail.Text = "";
+        if (!completed) Detail.Text = "";
         Feedback.SetResourceReference(ForegroundProperty, "Danger");
         Feedback.Text = pending?.IsCancellationRequested == true ? "취소했습니다. 이미 전송한 항목은 유지됩니다." : ex switch
         {

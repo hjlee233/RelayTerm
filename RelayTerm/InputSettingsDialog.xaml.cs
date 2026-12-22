@@ -75,16 +75,22 @@ internal partial class InputSettingsDialog : Window
     private void Edit(InputAction action)
     {
         Error.Visibility = Visibility.Collapsed;
+        ScopeHint.Visibility = Visibility.Collapsed;
         editing = action;
         foreach (var (id, button) in buttons)
         {
             string label = Result.Label(id);
+            button.ToolTip = PriorityHint(Result.Shortcuts[id]);
             button.Content = editing == id ? "키를 누르세요" : label.Length == 0 ? "미지정" : label;
             button.SetResourceReference(BorderBrushProperty, editing == id ? "Teal" : "Line");
             button.SetResourceReference(BackgroundProperty, editing == id ? "Hover" : "FieldBackground");
             AutomationProperties.SetName(button, TitleFor(id) + " 단축키 " + button.Content);
         }
     }
+
+    private static string? PriorityHint(InputChord chord) => !chord.IsTextEditing() ? null
+        : chord.Key == Key.A ? "세션 목록에서는 Ctrl+A로 검색 결과 전체를 선택하고, 입력란에서는 텍스트 전체를 선택합니다."
+        : $"입력란에서는 {chord}로 기존 텍스트 편집 기능을 사용합니다.";
 
     private void CaptureKey(object sender, KeyEventArgs e)
     {
@@ -109,6 +115,11 @@ internal partial class InputSettingsDialog : Window
         }
         Result.Shortcuts[editing] = chord;
         Edit(InputAction.None);
+        if (PriorityHint(chord) is { } hint)
+        {
+            ScopeHint.Text = hint;
+            ScopeHint.Visibility = Visibility.Visible;
+        }
     }
 
     private void ShowError(string message)

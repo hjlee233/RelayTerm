@@ -42,6 +42,8 @@ public sealed partial class TerminalPane : Border, IDisposable
     private bool themePending = true;
 
     public bool IsRunning => !disposed && (ssh?.Running ?? pty.Running);
+    // OpenSSH owns its own login prompts. Never infer authentication from shell text.
+    internal bool LoginUnverified => IsSsh && ssh == null && IsRunning;
     internal bool OwnsWindow(IntPtr hwnd) => hwnd != IntPtr.Zero && IsVisible && container?.Handle == hwnd;
     public string State { get; private set; } = "시작 중";
     public event EventHandler? StateChanged;

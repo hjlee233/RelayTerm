@@ -29,6 +29,12 @@ internal readonly record struct InputChord(Key Key, ModifierKeys Modifiers)
         return new(key, modifiers);
     }
 
+    // Configurable terminal shortcuts must leave native field editing intact.
+    internal bool IsTextEditing() =>
+        Modifiers == ModifierKeys.Control && Key is Key.A or Key.C or Key.X or Key.V or Key.Z or Key.Y or Key.Insert ||
+        (Modifiers == ModifierKeys.Control || Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            && Key is Key.Home or Key.End;
+
     internal bool Allowed()
     {
         const ModifierKeys alt = ModifierKeys.Alt, ctrl = ModifierKeys.Control;

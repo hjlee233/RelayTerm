@@ -20,7 +20,7 @@ internal static partial class TabTests
     private static async Task CheckSplitUpload()
     {
         // Exercise the real tab callbacks with a test CMD standing in for SSH.
-        // Cancel at the preview, before authentication or a network connection.
+        // Simulate results directly from the preview, without authentication or a network connection.
         var active = Field(window, "active");
         if (TabOrder().Where(t => t != active).ToArray() is not [var tab, var other])
             throw new Exception("Expected two inactive split tabs");
@@ -62,6 +62,25 @@ internal static partial class TabTests
             enter(false);
             ((Action<string[]>)Field(target, "FilesDropped"))([Log]);
         }
+        static void FinishPreview(Window dialog, bool autoClose, bool background, bool skipped)
+        {
+            ((CheckBox)dialog.FindName("AutoClose")).IsChecked = autoClose;
+            if (background)
+            {
+                dialog.Hide();
+                dialog.GetType().GetField("background", Flags).SetValue(dialog, true);
+            }
+            void Invoke(string method, params object[] args) => dialog.GetType().GetMethod(method, Flags).Invoke(dialog, args);
+            var settings = ((Profile)Field(dialog, "target")).Sftp;
+            string[] paths = skipped ? ["/srv/target/test.txt"] : [];
+            Invoke("Begin", "test");
+            Invoke("CompleteUpload", settings, "/srv/target", paths.Length, paths);
+            Invoke("End");
+            if (skipped)
+                Check(dialog.IsVisible && ((TextBlock)dialog.FindName("Summary")).Text.Contains("건너뛴 파일 1개") &&
+                      ((TextBlock)dialog.FindName("Files")).Text.Contains(paths[0]),
+                      "skipped files remain visible in foreground and background results");
+        }
         try
         {
             foreach (var target in new[] { tab, other })
@@ -86,7 +105,9 @@ internal static partial class TabTests
             var earlier = await Preview(tab, "/srv/first");
             Check(dialogs.Count == 2 && dialogs[other] == later && firstCalls == 1 && secondCalls == 1,
                 "out-of-order replies remain attached to their original tabs");
-            later.Close();
+            FinishPreview(later, autoClose: true, background: false, skipped: false);
+            Check(!later.IsVisible && !dialogs.Contains(other), "auto-close after complete success releases its tab");
+            FinishPreview(earlier, autoClose: true, background: false, skipped: true);
             earlier.Close();
 
             prop.SetValue(other, profile with { Sftp = profile.Sftp with { HideDialog = true } });
@@ -96,10 +117,23 @@ internal static partial class TabTests
             Check(((TextBlock)fallback.FindName("SourceLabel")).Text.Contains("경로 미확인") &&
                   ((CheckBox)fallback.FindName("HideNext")).IsChecked == true,
                   "unknown current path requires manual review despite the saved automatic preference");
+            FinishPreview(fallback, autoClose: false, background: false, skipped: false);
+            Check(fallback.IsVisible && ((Button)fallback.FindName("Send")) is { IsEnabled: false, Visibility: Visibility.Collapsed } &&
+                  ((TextBlock)fallback.FindName("Feedback")).Text.Contains("1개 전송"),
+                  "hiding future previews neither dismisses this result nor enables duplicate sends");
             fallback.Close();
+            SetProbe(second, null);
+            var dropAgain = (Action<string[]>)Field(second, "FilesDropped");
+            dropAgain([Log]);
+            var skippedResult = await Preview(other, "~/configured");
+            FinishPreview(skippedResult, autoClose: false, background: true, skipped: true);
+            skippedResult.Close();
+            dropAgain([Log]);
+            var success = await Preview(other, "~/configured");
+            FinishPreview(success, autoClose: false, background: true, skipped: false);
             static bool Eligible(TerminalPane target) =>
                 ((Func<bool>)typeof(TerminalPane).GetProperty("CanDropFiles", Flags).GetValue(target))();
-            Check(dialogs.Count == 0 && second.IsRunning && Eligible(second), "cancel releases the pending drop");
+            Check(dialogs.Count == 0 && second.IsRunning && Eligible(second), "background success releases the pending drop");
 
             var hover = (Action<bool>)Field(pane, "FileDragChanged");
             var report = (Action<string>)Field(pane, "OutputObserved");

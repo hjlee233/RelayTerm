@@ -34,6 +34,25 @@ internal static partial class TabTests
             SavePng(image, Path.Combine(path, name + ".png"));
         }
 
+        static bool CtrlA(UIElement target)
+        {
+            var saved = new byte[256];
+            if (!GetKeyboardState(saved)) throw new InvalidOperationException();
+            var keys = new byte[256];
+            keys[0x11] = keys[0xa2] = 0x80;
+            if (!SetKeyboardState(keys)) throw new InvalidOperationException();
+            try
+            {
+                var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target),
+                    Environment.TickCount, Key.A) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                target.RaiseEvent(args);
+                return args.Handled;
+            }
+            finally { SetKeyboardState(saved); }
+        }
+
+        var previous = Field(window, "inputOptions");
+        object remapped = null;
         bool opened = false;
         _ = window.Dispatcher.InvokeAsync(() =>
         {
@@ -56,12 +75,35 @@ internal static partial class TabTests
                     key.RaiseEvent(args);
                 });
                 Check(key.Content?.ToString()=="Ctrl+Shift+K","change keyboard binding in input settings dialog");
+                var toggle = buttons.Single(b => b.Content?.ToString()=="Ctrl+Shift+B");
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(CtrlA(toggle) && toggle.Content?.ToString()=="Ctrl+A" &&
+                    ((TextBlock)dialog.FindName("ScopeHint")).Visibility == Visibility.Visible,
+                    "Ctrl+A binding explains exceptions in fields and session list");
+                remapped = dialog.GetType().GetProperty("Result", Flags).GetValue(dialog);
             }
             finally { dialog.DialogResult=false; }
         }, DispatcherPriority.ApplicationIdle);
         Call("EditInputSettings", window, new RoutedEventArgs());
         Check(opened && Find<MenuItem>("KeySearch").InputGestureText=="Ctrl+Shift+F",
             "cancelling input settings retains previous keyboard bindings");
+        var tree = Find<TreeView>("Sessions");
+        var selected = (tree.SelectedItem as TreeViewItem)?.Tag;
+        try
+        {
+            Call("ApplyInputSettings", remapped);
+            Check(!CtrlA(Find<TextBox>("Search")) && Find<Grid>("SidePanel").IsVisible,
+                "field keeps native Ctrl+A even when rebound");
+            var matches = (List<Profile>)Field(window, "matches");
+            Check(CtrlA((TreeViewItem)tree.Items[0]) && Find<Grid>("SidePanel").IsVisible &&
+                matches.Count > 0 && ((List<Profile>)Call("SelectedProfiles")).Count == matches.Count,
+                "Ctrl+A on a session tree row selects all results even when rebound");
+        }
+        finally
+        {
+            Call("ApplyInputSettings", previous);
+            Call("FillTree", selected);
+        }
         pane.FocusTerminal();
     }
 }

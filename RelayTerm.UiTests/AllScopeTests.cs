@@ -90,6 +90,12 @@ internal static partial class TabTests
             for (int i = 0; i < 60 && !Received("SCOPE_THIRD"); i++) await Task.Delay(50);
             Check(output.Length == 4 && Received("SCOPE_FIRST") && Received("SCOPE_SECOND") && Received("SCOPE_THIRD"),
                 "all-session commands reach visible and hidden CMD tabs");
+            CheckCommandTargets();
+            for (int i = 0; i < 60 && !Received("RETRY_ONCE"); i++) await Task.Delay(50);
+            Check(output.All(item =>
+            {
+                lock (item.text) return item.text.ToString().Split("RETRY_ONCE").Length == 2;
+            }), "manual failure retry delivers once per CMD, without repeating successful targets");
             visible.IsChecked = true;
             Send("echo VISIBLE");
             Check(confirmations == 1 && input.Text.Length > 0, "visible sessions still confirm before sending");

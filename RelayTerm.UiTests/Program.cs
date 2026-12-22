@@ -662,6 +662,7 @@ internal static partial class TabTests
             "closing original terminal panes revokes every native drop registration");
 
         await CheckReconnect(profiles[0], profiles[1]);
+        await CheckMenuAvailability(profiles[0], profiles[1]);
 
         // Neither interactive session authenticates. Skip the first, then skip the rest.
         int dialogs = 0;

@@ -36,17 +36,17 @@
       <Separator/><MenuItem Header="탭 닫기" Click="CloseActive" x:Name="KeyCloseTab"/>
       <MenuItem Header="종료" Click="Quit"/>
      </MenuItem>
-     <MenuItem Header="편집(_E)">
+     <MenuItem Header="편집(_E)" SubmenuOpened="RefreshMenuActions">
       <MenuItem Header="터미널 선택 복사" Click="CopySelection" x:Name="KeyCopy"/>
       <MenuItem Header="터미널에 붙여넣기" Click="Paste" x:Name="KeyPaste"/>
       <MenuItem x:Name="KeySearch" Header="터미널 출력 검색…" Click="FindOutput"/>
-      <MenuItem Header="터미널 화면 지우기" Click="ClearTerminal"/>
+      <MenuItem Header="터미널 화면 지우기" Click="ClearTerminal" x:Name="ClearScreenMenu"/>
       <Separator/><MenuItem Header="명령 입력으로 이동" Click="FocusCommands" x:Name="KeyFocusCommands"/>
       <Separator/>
       <MenuItem x:Name="CycleShellMenu" Header="현재 셸에서 Tab 순환 설정…" Click="SetupCompletion"/>
       <MenuItem Header="키보드 및 마우스 설정…" Click="EditInputSettings"/>
      </MenuItem>
-     <MenuItem Header="보기(_V)">
+     <MenuItem Header="보기(_V)" SubmenuOpened="RefreshMenuActions">
       <MenuItem Header="세션 목록" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree"/>
       <MenuItem Header="명령 창" x:Name="ShowCommands" IsCheckable="True" IsChecked="True" Click="ToggleCommands"/>
       <MenuItem Header="세션 새로 고침" Click="RefreshSessions"/>
@@ -64,7 +64,7 @@
        <MenuItem Header="매트릭스 기본 문구 복원" x:Name="MatrixReset" Click="ResetMatrixText"/>
       </MenuItem>
      </MenuItem>
-     <MenuItem Header="세션(_S)">
+     <MenuItem Header="세션(_S)" SubmenuOpened="RefreshMenuActions">
       <MenuItem Header="새 세션…" Click="NewSession"/>
       <MenuItem Header="새 폴더…" Click="NewFolder"/>
       <MenuItem Header="인증 및 SFTP 일괄 설정…" Click="EditBatch" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
@@ -73,10 +73,10 @@
       <Separator/>
       <MenuItem Header="선택한 세션을 각각 새 탭에서 연결" Click="OpenSelected" InputGestureText="Enter" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
       <MenuItem x:Name="ChooseAuthMenu" Header="다른 인증으로 연결…" Click="ChooseAuthentication" IsEnabled="False"/>
-      <MenuItem Header="현재 탭 복제" Click="Duplicate"/>
-      <MenuItem Header="종료된 탭 다시 연결" Click="Reconnect"/>
+      <MenuItem Header="현재 탭 복제" Click="Duplicate" x:Name="DuplicateMenu"/>
+      <MenuItem Header="종료된 탭 다시 연결" Click="Reconnect" x:Name="ReconnectMenu"/>
       <Separator/>
-      <MenuItem Header="전체 세션 내보내기…" Click="ExportAll"/>
+      <MenuItem Header="전체 세션 내보내기…" Click="ExportAll" x:Name="ExportAllMenu"/>
       <MenuItem Header="선택 항목 내보내기…" x:Name="ExportPicked" Click="ExportSelection" IsEnabled="False"/>
       <MenuItem Header="세션 파일 가져오기…" Click="ImportArchive"/>
       <MenuItem Header="외부 설정 가져오기…" Click="ImportFolder" ToolTip="외부 INI 설정이 있는 Sessions 폴더 또는 상위 폴더 선택"/>
@@ -236,8 +236,17 @@
      </StackPanel>
     </Border>
     <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="&#xE711;" Click="ToggleCommands" ToolTip="명령 창 닫기"/>
-    <TextBlock DockPanel.Dock="Right" Text="Enter 전송    Shift+Enter 줄바꿈" FontSize="12" Foreground="{DynamicResource Mute}" Margin="0,0,12,0"/>
-    <TextBlock x:Name="TargetLabel" Foreground="{DynamicResource Link}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="14,0"/>
+    <TextBlock DockPanel.Dock="Right" x:Name="CommandHint" Text="Enter 전송    Shift+Enter 줄바꿈" FontSize="12" Foreground="{DynamicResource Mute}" Margin="0,0,12,0"/>
+    <Button DockPanel.Dock="Right" x:Name="FailedSend" Click="ReviewFailure" Margin="0,4,8,4" Visibility="Collapsed"
+            Foreground="{DynamicResource Danger}" Background="{DynamicResource Notice}" ToolTip="마지막 전송 실패 대상과 명령 보기"/>
+    <Button x:Name="TargetButton" Click="ShowTargets" HorizontalAlignment="Left" Margin="7,3,0,3"
+            Padding="7,2" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="명령 전송 대상 확인 및 제외">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="…" Margin="5,0,0,0" Foreground="{DynamicResource Link}"/>
+        <TextBlock DockPanel.Dock="Right" x:Name="LoginNotice" Foreground="{DynamicResource Danger}" FontWeight="SemiBold" FontSize="12"/>
+        <TextBlock x:Name="TargetLabel" Foreground="{DynamicResource Link}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+      </DockPanel>
+    </Button>
    </DockPanel>
    <Border Grid.Row="1" Style="{StaticResource Field}" Padding="9,6">
     <DockPanel>

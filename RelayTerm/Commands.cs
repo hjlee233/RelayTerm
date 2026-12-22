@@ -12,28 +12,61 @@ public partial class MainWindow
     private static bool allSessionsWarningShown;
     private Scope Mode => AllTabs.IsChecked == true ? Scope.All : OnlyVisible.IsChecked == true ? Scope.Visible : Scope.Current;
 
-    private Tab[] Targets()
+    private Tab[] Candidates()
     {
-        var ids = Dispatch.Targets(tabs.Select(t => new Endpoint(t.Id, visible.Contains(t), t.Terminal.IsRunning)), active?.Id, Mode);
+        var ids = Dispatch.Targets(tabs.Select(t => new Endpoint(t.Id, visible.Contains(t), t.Terminal.IsRunning)), active?.Id, Mode).ToHashSet();
         return tabs.Where(t => ids.Contains(t.Id)).ToArray();
     }
 
+    private bool Included(Tab tab) => Mode == Scope.Current || !tab.ExcludeFromGroupSend;
+    private Tab[] Targets() => Candidates().Where(Included).ToArray();
+
+    private string TargetInfo(Tab tab) => $"{tab.Name}   ·   {Description(tab.Profile)}" +
+        (visible.Contains(tab) ? "" : "   ·   숨겨진 탭") +
+        (tab.Terminal.LoginUnverified ? "   ·   OpenSSH 로그인 미확인" : "");
+
     private void UpdateTargets()
     {
-        var targets = Targets();
-        TargetLabel.Text = targets.Length switch
+        if (tabs.Count == 0 && failedSend != null) SetFailure(null);
+        var candidates = Candidates();
+        var targets = candidates.Where(Included).ToArray();
+        int unknown = targets.Count(t => t.Terminal.LoginUnverified);
+        TargetLabel.Text = targets.Length != candidates.Length
+            ? $"대상 {targets.Length}/{candidates.Length}개" : targets.Length switch
         {
             0 => "전송 대상 없음",
-            1 => targets[0].Name,
-            _ => $"{targets.Length}개 세션"
+            1 when Mode == Scope.Current => targets[0].Name,
+            _ => $"전송 대상 {targets.Length}개"
         };
-        TargetLabel.ToolTip = string.Join("\n", targets.Select(t => t.Name));
+        LoginNotice.Text = unknown == 0 ? "" : $"  ·  로그인 미확인 {unknown}";
+        TargetButton.IsEnabled = candidates.Length > 0;
+        TargetButton.ToolTip = candidates.Length == 0 ? "이 범위에 실행 중인 탭이 없습니다." :
+            "클릭하여 대상 확인 및 일괄 전송 제외 설정\n" +
+            string.Join("\n", candidates.Take(8).Select(t => (Included(t) ? "" : "[제외] ") + TargetInfo(t))) +
+            (candidates.Length > 8 ? $"\n외 {candidates.Length - 8}개" : "");
         SendButton.IsEnabled = targets.Length > 0 && !string.IsNullOrWhiteSpace(Input.Text);
     }
+
+    private void ShowTargets(object sender, RoutedEventArgs e)
+    {
+        var snapshot = Candidates();
+        if (snapshot.Length == 0) return;
+        var dialog = new CommandTargetsDialog(this, Mode);
+        foreach (var tab in snapshot)
+            dialog.AddTarget(TargetInfo(tab), !tab.ExcludeFromGroupSend, true, tab.Terminal.LoginUnverified);
+        if (dialog.ShowDialog() == true)
+        {
+            for (int i = 0; i < snapshot.Length; i++)
+                if (tabs.Contains(snapshot[i])) snapshot[i].ExcludeFromGroupSend = !dialog.Selected(i);
+            UpdateTargets();
+        }
+        Input.Focus();
+    }
+
     private void InputChanged(object sender, TextChangedEventArgs e)
     {
         InputHint.Visibility = Shown(Input.Text.Length == 0);
-        UpdateTargets();
+        SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) && Targets().Length > 0;
     }
     private void ScopeChanged(object sender, RoutedEventArgs e)
     {
@@ -42,7 +75,8 @@ public partial class MainWindow
         {
             allSessionsWarningShown = true;
             MessageBox.Show(this,
-                "숨겨진 탭과 로컬 셸을 포함해 실행 중인 모든 세션에 명령을 보냅니다.\n\n" +
+                "숨겨진 탭과 로컬 셸을 포함해 실행 중인 모든 세션에 명령을 보냅니다.\n" +
+                "로그인을 마치지 않은 탭은 전송 대상 버튼을 눌러 제외하세요.\n\n" +
                 "여러 줄의 명령도 추가 확인 없이 전송되므로 전송 전에 대상을 확인하세요. " +
                 "이 경고는 앱을 다시 시작할 때까지 표시되지 않습니다.",
                 "모든 세션에 명령 전송", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -59,29 +93,38 @@ public partial class MainWindow
     private void SendClick(object sender, RoutedEventArgs e)
     {
         var targets = Targets();
-        if (targets.Length == 0) { Status.Text = "실행 중인 전송 대상이 없습니다."; return; }
-        if (string.IsNullOrWhiteSpace(Input.Text)) return;
+        if (targets.Length == 0)
+        {
+            Status.Text = Candidates().Length == 0 ? "실행 중인 전송 대상이 없습니다." : "모두 제외했습니다. 전송 대상 버튼에서 탭을 선택하세요.";
+            return;
+        }
+        var source = Input.Text;
+        if (string.IsNullOrWhiteSpace(source)) return;
+        var scope = Mode;
         string command;
-        try { command = Dispatch.Format(Input.Text); }
+        try { command = Dispatch.Format(source); }
         catch (ArgumentException ex) { Alert(ex.Message); return; }
         if (Mode == Scope.Visible || (Mode == Scope.Current && command.Count(ch => ch == '\r') > 1))
         {
-            string names = string.Join("\n", targets.Select(t => $"{t.Name}   ·   {Description(t.Profile)}"));
+            string names = string.Join("\n", targets.Select(TargetInfo));
             if (!ConfirmDelivery($"세션 {targets.Length}개에 명령을 보낼까요?", names, command)) return;
         }
-        var failures = new List<string>();
+        DeliverCommand(targets, source, command, scope);
+    }
+
+    private void DeliverCommand(Tab[] targets, string source, string command, Scope scope)
+    {
+        var failures = new List<FailedTab>();
         foreach (var tab in targets)
         {
-            try { tab.Terminal.Send(command); }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException)
-            {
-                failures.Add(tab.Name);
-            }
+            if (!TryDeliver(tab, command))
+                failures.Add(new FailedTab(new(tab), TargetInfo(tab), tab.Terminal.LoginUnverified));
         }
         int count = targets.Length - failures.Count;
-        if (count > 0) Input.Clear();
-        if (failures.Count > 0) Alert("전송 실패\n" + string.Join("\n", failures));
-        Status.Text = $"{count}개 세션에 입력을 전송했습니다.";
+        if (count > 0 && Input.Text == source) Input.Clear();
+        SetFailure(failures.Count == 0 ? null : new FailedCommand(source, command, scope, failures.ToArray()));
+        Status.Text = $"입력 전달 {count}개  ·  실패 {failures.Count}개";
+        if (failedSend != null) ShowFailedCommand();
         Input.Focus();
     }
 

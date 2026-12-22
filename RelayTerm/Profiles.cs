@@ -244,7 +244,7 @@ public sealed record Catalog(IReadOnlyList<Profile> Profiles, IReadOnlyList<stri
                     if (key.Length > 0 && fields.GetValueOrDefault("Use Global Public Key", "0").Trim('0') == "")
                     {
                         if (Profile.LocalKeyExists(key)) identity = key;
-                        else warnings.Add($"{name} 개인 키를 찾을 수 없어 OpenSSH 기본 인증을 사용합니다.");
+                        else warnings.Add($"{name} — 개인 키를 찾을 수 없습니다. 새로 추가한 세션은 연결할 때 인증 방식을 선택하세요.");
                     }
                     var profile = new Profile(name, folder, ShellKind.Ssh,
                         fields.GetValueOrDefault("Hostname", ""), port, fields.GetValueOrDefault("Username", ""), identity);
