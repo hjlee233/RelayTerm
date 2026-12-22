@@ -143,9 +143,9 @@ internal static partial class TabTests
         Check(page.Download.IsEnabled && page.Count.Text.Contains("2개"), "File browser multi-selection enables download");
         var side = Find<Grid>("SidePanel");
         var theme = ThemeManager.Current;
-        foreach (var choice in new[] { UiTheme.Enterprise, UiTheme.Matrix, UiTheme.Cyberpunk })
+        foreach (var choice in new[] { "Enterprise", "Matrix", "Cyberpunk" })
         {
-            ThemeManager.Apply(choice);
+            ThemeManager.Apply((UiTheme)ThemeItem(choice).Tag);
             await Task.Delay(70);
             CaptureSettings(side, "Browser" + choice);
         }

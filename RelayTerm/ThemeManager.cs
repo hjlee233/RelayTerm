@@ -2,30 +2,25 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace RelayTerm;
 
-internal enum UiTheme { Enterprise, Cyberpunk, Matrix }
-
 internal static class ThemeManager
 {
-    public static UiTheme Current { get; private set; }
+    public static UiTheme Current { get; private set; } = null!;
     private static ResourceDictionary? palette;
 
     // Preferences are independent of imported profiles and their backup/concurrency checks.
     private static string FileName(string sessions) => Path.Combine(Path.GetDirectoryName(sessions)!, "Theme.txt");
-    public static UiTheme Load(string sessions)
+    public static string Load(string sessions)
     {
         try
         {
             var file = new FileInfo(FileName(sessions));
-            if (file.Exists && file.Length <= 64 &&
-                Enum.TryParse<UiTheme>(File.ReadAllText(file.FullName).Trim(), out var theme) && Enum.IsDefined(theme))
-                return theme;
+            if (file.Exists && file.Length <= 160) return File.ReadAllText(file.FullName).Trim();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return UiTheme.Enterprise;
+        return nameof(ThemeStyle.Enterprise);
     }
 
     public static void Save(string sessions, UiTheme theme)
@@ -35,7 +30,7 @@ internal static class ThemeManager
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, theme.ToString());
+            File.WriteAllText(temp, theme.Id);
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
@@ -44,72 +39,37 @@ internal static class ThemeManager
     public static void Apply(UiTheme theme)
     {
         var next = new ResourceDictionary();
-        string Pick(string business, string neon, string green) => theme switch
+        foreach (var (key, color) in theme.Colors)
         {
-            UiTheme.Cyberpunk => neon, UiTheme.Matrix => green, _ => business
-        };
-        void Paint(string key, string business, string neon, string green)
-        {
-            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#" + Pick(business, neon, green)));
+            var brush = new SolidColorBrush(color);
             brush.Freeze();
             next[key] = brush;
         }
-        //                      Enterprise Cyberpunk Matrix
-        Paint("Ink",             "202936", "E2E6FC", "8AF4A6");
-        Paint("Mute",            "53647A", "AAAAC8", "61BF7C");
-        Paint("Line",            "C2CCD6", "47445F", "266C3D");
-        Paint("ScrollGrip",      "8597AD", "7974A5", "359C5C");
-        Paint("ScrollHover",     "4979A9", "49F8FB", "63E68B");
-        Paint("ScrollDrag",      "145DA9", "F5F337", "A3FFB3");
-        Paint("Teal",            "145DA9", "F5F337", "A3FFB3");
-        Paint("OnAccent",        "FFFFFF", "111122", "041909");
-        Paint("Surface",         "FFFFFF", "121123", "03110B");
-        Paint("Panel",           "F1F4F8", "19182A", "031008");
-        Paint("FieldBackground", "FFFFFF", "0A0A18", "020B05");
-        Paint("Hover",           "E0EDFA", "343257", "0D3822");
-        Paint("Selection",       "CFE5FF", "F5F337", "A3FFB3");
-        Paint("SelectedInk",     "0E4587", "13101C", "001108");
-        Paint("Danger",          "B32925", "FF8399", "FFAB89");
-        Paint("Notice",          "FFF2DB", "3B2738", "103723");
-        Paint("NoticeInk",       "874311", "FFDB9A", "C6FFAC");
-        Paint("TitleBar",        "1D395D", "100E1D", "020D08");
-        Paint("TitleInk",        "F0F5FB", "E2E6FC", "86F9A1");
-        Paint("Brand",           "1D395D", "F5F337", "020D08");
-        Paint("BrandInk",        "FFFFFF", "111122", "A3FFB3");
-        Paint("PaneHead",        "E2E8F0", "211F35", "072815");
-        Paint("Signal",          "55DBB1", "49F8FB", "73FB97");
-        Paint("Folder",          "AB6B05", "F5F337", "A3FFB3");
-        Paint("Link",            "1766AE", "49F8FB", "6AF78E");
-        Paint("Footer",          "1D4777", "1C1933", "062513");
-        Paint("FooterInk",       "F4F8FE", "67F6FD", "91F6AB");
-        Paint("TerminalBackground","111923","0C0B19","010804");
-        Paint("TabStrip",        "243143", "19172D", "04190D");
-        Paint("TabIdle",         "2C3B4D", "1E1D35", "04190D");
-        Paint("TabVisible",      "344961", "363056", "0F4225");
-        Paint("TabActive",       "111923", "F5F337", "A3FFB3");
-        Paint("TabInk",          "CFDCEB", "CDCBE7", "79EB90");
-        Paint("TabSelectedInk",  "FFFFFF", "111122", "001108");
-        Paint("TerminalAccent",  "69B9FF", "F5F337", "A3FFB3");
-        Paint("TerminalInk",     "F5F7FB", "E6E1F8", "BCFFB1");
-        Paint("TerminalLine",    "455875", "554B75", "226438");
-        Paint("TerminalError",   "FF828A", "FF497F", "FFAB89");
-        next["UiFont"] = new FontFamily(Pick("Segoe UI", "Bahnschrift", "Consolas") + ", Malgun Gothic");
-        next["TreeFont"] = new FontFamily(Pick("Segoe UI", "Consolas", "Consolas") + ", Malgun Gothic");
-        next["Round"] = new CornerRadius(theme == UiTheme.Enterprise ? 2 : 0);
-        next["ScrollRadius"] = new CornerRadius(theme == UiTheme.Enterprise ? 5 : 0);
-        next["ScrollCut"] = theme == UiTheme.Cyberpunk ? 2.0 : 0.0;
-        next["Bevel"] = theme == UiTheme.Cyberpunk ? 6.0 : 0.0;
-        next["BrandName"] = Pick("RelayTerm", "RELAYTERM  //", "RELAYTERM");
-        next["BrandStyle"] = theme == UiTheme.Cyberpunk ? FontStyles.Italic : FontStyles.Normal;
-        next["CliVisible"] = theme == UiTheme.Matrix ? Visibility.Visible : Visibility.Collapsed;
-        next["GuiVisible"] = theme == UiTheme.Matrix ? Visibility.Collapsed : Visibility.Visible;
-        next["FolderGlyph"] = Pick("\uE8B7", "\uE8B7", "");
-        next["LeafGlyph"] = Pick("\uE7F4", "\uE756", "├─");
-        next["NodeFont"] = new FontFamily(theme == UiTheme.Matrix ? "Consolas" : "Segoe Fluent Icons, Segoe MDL2 Assets");
-        next["WelcomeInsets"] = new Thickness(0,0,theme == UiTheme.Enterprise ? 0 : 110,0);
-        next["ThemeArt"] = theme == UiTheme.Cyberpunk
-            ? new BitmapImage(new Uri("pack://application:,,,/RelayTerm;component/Artwork/Cyberpunk.png"))
-            : null;
+        var look = theme.Appearance;
+        next["UiFont"] = new FontFamily(look.UiFont + ", Malgun Gothic");
+        next["TreeFont"] = new FontFamily(look.TreeFont + ", Malgun Gothic");
+        next["Round"] = new CornerRadius(look.Round);
+        next["ScrollRadius"] = new CornerRadius(look.ScrollRadius);
+        next["ScrollCut"] = (double)look.ScrollCut;
+        next["Bevel"] = (double)look.Cut;
+        next["TitleStripe"] = (double)look.TitleStripe;
+        next["BrandName"] = look.Brand;
+        next["BrandStyle"] = look.Italic ? FontStyles.Italic : FontStyles.Normal;
+        bool branch = look.TreeIcons == "Branch";
+        next["CliVisible"] = branch ? Visibility.Visible : Visibility.Collapsed;
+        next["GuiVisible"] = branch ? Visibility.Collapsed : Visibility.Visible;
+        next["FolderGlyph"] = branch ? "" : "\uE8B7";
+        next["LeafGlyph"] = look.TreeIcons switch
+        {
+            "Branch" => "├─", "Console" => "\uE756", "Target" => "\uE707", _ => "\uE7F4"
+        };
+        next["NodeFont"] = new FontFamily(branch ? "Consolas" : "Segoe Fluent Icons, Segoe MDL2 Assets");
+        var artwork = ThemeArtwork.Load(theme);
+        bool rain = look.Welcome == "Rain";
+        next["RainVisible"] = rain ? Visibility.Visible : Visibility.Collapsed;
+        next["ReactorEnabled"] = look.Welcome == "Reactor" && artwork != null && artwork.Width == artwork.Height;
+        next["WelcomeInsets"] = new Thickness(0, 0, rain || artwork != null ? 110 : 0, 0);
+        next["ThemeArt"] = artwork;
 
         Current = theme;
         var layers = Application.Current.Resources.MergedDictionaries;
@@ -119,7 +79,7 @@ internal static class ThemeManager
     }
 }
 
-// Keep normal WPF content layout and hit testing while cutting two corners in the neon theme.
+// Cut two corners without changing WPF layout or hit testing.
 public sealed class ThemeBorder : Border
 {
     public static readonly DependencyProperty CutProperty = DependencyProperty.Register(nameof(Cut), typeof(double),
@@ -138,6 +98,13 @@ public sealed class ThemeBorder : Border
         }
         var pen = BorderBrush == null || BorderThickness.Left == 0 ? null : new Pen(BorderBrush, BorderThickness.Left);
         dc.DrawGeometry(Background, pen, path);
+        // Tabs use only a top border to indicate focus.
+        if (BorderBrush != null && BorderThickness.Left == 0 && BorderThickness.Top > 0)
+        {
+            dc.PushClip(path);
+            dc.DrawRectangle(BorderBrush, null, new Rect(0, 0, w, BorderThickness.Top));
+            dc.Pop();
+        }
     }
 }
 
@@ -148,39 +115,110 @@ public partial class MainWindow
         // Assign a fresh image so WPF also replaces both native window icons.
         var icon = ((DrawingImage)FindResource("BaseIcon")).Clone();
         var layers = ((DrawingGroup)icon.Drawing).Children;
-        ((GeometryDrawing)layers[0]).Brush = ThemeBrush("Teal");
+        ((GeometryDrawing)layers[0]).Brush = ThemeBrush("AccentFill");
         ((GeometryDrawing)layers[1]).Brush = ThemeBrush("OnAccent");
+        var path = ThemeManager.Current.Appearance.Mark switch
+        {
+            "Aim" => "M 4,5 H 13 V 8 H 7 V 13 H 4 Z M 19,5 H 28 V 13 H 25 V 8 H 19 Z M 4,19 H 7 V 24 H 13 V 27 H 4 Z M 25,19 H 28 V 27 H 19 V 24 H 25 Z M 13,13 H 19 V 19 H 13 Z",
+            "Bolt" => "M 17,3 H 25 L 18,13 H 25 L 9,29 13,18 H 6 Z",
+            "Code" => "M 11,7 L 14,10 8,16 14,22 11,25 2,16 Z M 21,7 L 30,16 21,25 18,22 24,16 18,10 Z",
+            _ => null
+        };
+        if (path != null) ((GeometryDrawing)layers[1]).Geometry = Geometry.Parse(path);
         icon.Freeze();
         return icon;
+    }
+
+    private ThemeCatalog themeCatalog;
+
+    private ThemeCatalog ReadThemes()
+    {
+        string bundled = Path.Combine(AppContext.BaseDirectory, "Themes");
+        string user = store.Portable ? bundled : Path.Combine(Path.GetDirectoryName(store.FilePath)!, "Themes");
+        return new ThemeCatalog(bundled, user);
+    }
+
+    private void BuildThemeMenu()
+    {
+        ThemeMenu.Items.Clear();
+        foreach (var theme in themeCatalog.Themes)
+        {
+            var item = new MenuItem
+            {
+                Header = theme.Name.Replace("_", "__"),
+                IsCheckable = true,
+                Tag = theme,
+                ToolTip = theme.Id + ".json"
+            };
+            item.Click += (_, _) => SetTheme(theme);
+            ThemeMenu.Items.Add(item);
+        }
+        ThemeMenu.Items.Add(new Separator());
+        var folder = new MenuItem { Header = "테마 폴더 열기", ToolTip = themeCatalog.UserFolder };
+        folder.Click += (_, _) => OpenThemeFolder();
+        ThemeMenu.Items.Add(folder);
+        var reload = new MenuItem { Header = "테마 새로 고침" };
+        reload.Click += (_, _) => ReloadThemes();
+        ThemeMenu.Items.Add(reload);
+    }
+
+    private void OpenThemeFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(themeCatalog.UserFolder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(themeCatalog.UserFolder)
+                { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Alert($"테마 폴더를 열 수 없습니다.\n{ex.Message}");
+        }
+    }
+
+    private void ReloadThemes()
+    {
+        themeCatalog = ReadThemes();
+        BuildThemeMenu();
+        ApplyTheme(themeCatalog.Find(ThemeManager.Current.Id));
+        var errors = themeCatalog.Errors.ToList();
+        if (ImageError() is { } error) errors.Insert(0, error);
+        if (errors.Count > 0)
+            Alert($"테마 오류 {errors.Count}건 (최대 5건 표시)\n" + string.Join("\n", errors.Take(5)));
     }
 
     private void MarkTheme()
     {
         Icon = ThemeIcon();
-        ThemeEnterprise.IsChecked = ThemeManager.Current == UiTheme.Enterprise;
-        ThemeCyberpunk.IsChecked = ThemeManager.Current == UiTheme.Cyberpunk;
-        ThemeMatrix.IsChecked = ThemeManager.Current == UiTheme.Matrix;
-        if (ThemeMatrix.IsChecked) BinaryRain.SetText(MatrixText.Load(store.FilePath));
+        foreach (var item in ThemeMenu.Items.OfType<MenuItem>())
+            if (item.Tag is UiTheme theme) item.IsChecked = theme.Id == ThemeManager.Current.Id;
+        var current = ThemeManager.Current;
+        if (current.Appearance.Welcome == "Rain") BinaryRain.SetText(MatrixText.Load(store.FilePath), current.Colors);
     }
 
-    private void ChooseTheme(object sender, RoutedEventArgs e)
-    {
-        if (sender is not MenuItem { Tag: string id } || !Enum.TryParse<UiTheme>(id, out var theme)) return;
-        SetTheme(theme);
-    }
+    private string? ImageError() =>
+        ThemeManager.Current.ImagePath is { } path && TryFindResource("ThemeArt") == null
+            ? $"{Path.GetFileName(path)} 그림을 읽지 못했습니다. 4 MB 이하, 가로·세로 각각 2048 px 이하의 PNG를 확인하세요."
+            : null;
 
     private void SetTheme(UiTheme theme)
+    {
+        ApplyTheme(theme);
+        if (ImageError() is { } error) Alert(error);
+        try { ThemeManager.Save(store.FilePath, theme); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Alert($"테마를 적용했지만 다음 실행을 위해 저장하지 못했습니다.\n{ex.Message}");
+        }
+    }
+
+    private void ApplyTheme(UiTheme theme)
     {
         CancelTabDrag();
         ThemeManager.Apply(theme);
         MarkTheme();
         foreach (var tab in tabs) tab.Terminal.ApplyTheme(theme);
         UpdateUi();
-        try { ThemeManager.Save(store.FilePath, theme); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Alert($"테마를 적용했지만 다음 실행을 위해 저장하지 못했습니다.\n{ex.Message}");
-        }
     }
 
     private Brush ThemeBrush(string key) => (Brush)FindResource(key);

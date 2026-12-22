@@ -16,8 +16,10 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        ThemeManager.Apply(ThemeManager.Load(store.FilePath));
+        themeCatalog = ReadThemes();
+        ThemeManager.Apply(themeCatalog.Find(ThemeManager.Load(store.FilePath)));
         InitializeComponent();
+        BuildThemeMenu();
         MarkTheme();
         ApplyInputSettings(InputSettings.Load(store.FilePath));
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -280,7 +282,7 @@ public partial class MainWindow : Window
         MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
     private void Help(object sender, RoutedEventArgs e) =>
         Alert("왼쪽에서 새 세션 또는 새 폴더를 만드세요. 한 항목을 선택하고 F2로 편집·이동하거나 Delete로 삭제하세요.\n\n" +
-            "보기 → 테마에서 솔루션 UI, 사이버펑크, 매트릭스 CLI를 선택하세요. 선택한 테마는 다음 실행에도 유지됩니다.\n\n" +
+            "보기 → 테마에서 기본 테마와 사용자 테마를 선택할 수 있습니다. 테마 폴더에 JSON을 추가한 후 테마 새로 고침을 누르세요.\n\n" +
             "세션을 우클릭하고 ‘세션 설정’을 열어 SSH와 SFTP를 설정하세요. 이번 연결에서만 인증 방식을 바꾸려면 상단 세션 메뉴의 ‘다른 인증으로 연결’을 선택하세요.\n\n" +
             "폴더를 선택하거나 Ctrl 또는 Shift를 누른 채 여러 세션을 클릭한 뒤 ‘일괄 설정’에서 변경할 항목만 지정하세요. 세션 목록의 Ctrl+A는 단축키를 바꿔도 검색 결과 전체를 선택합니다.\n\n" +
             "세션 메뉴에서 전체 또는 선택 항목을 .relayterm 파일로 내보낼 수 있습니다. 파일을 복원하려면 세션 목록 상단의 ‘가져오기’를 누르세요. 외부 INI 폴더는 ‘세션 → 외부 설정 가져오기’에서 선택하세요.\n\n" +

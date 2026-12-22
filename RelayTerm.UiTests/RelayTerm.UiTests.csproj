@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RelayTerm/RelayTerm.csproj" />
+    <None Include="../docs/Vanguard.json" Link="docs/Vanguard.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

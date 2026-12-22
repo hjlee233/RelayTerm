@@ -56,11 +56,7 @@
       <MenuItem x:Name="KeyZoomOut" Header="글꼴 축소" Click="ZoomOut"/>
       <MenuItem x:Name="KeyZoomReset" Header="기본 글꼴 크기" Click="ZoomReset"/>
       <Separator/>
-      <MenuItem Header="테마(_T)" x:Name="ThemeMenu">
-       <MenuItem Header="솔루션 UI (기본)" x:Name="ThemeEnterprise" Tag="Enterprise" IsCheckable="True" Click="ChooseTheme"/>
-       <MenuItem Header="사이버펑크" x:Name="ThemeCyberpunk" Tag="Cyberpunk" IsCheckable="True" Click="ChooseTheme"/>
-       <MenuItem Header="매트릭스 CLI" x:Name="ThemeMatrix" Tag="Matrix" IsCheckable="True" Click="ChooseTheme"/>
-      </MenuItem>
+      <MenuItem Header="테마(_T)" x:Name="ThemeMenu"/>
      </MenuItem>
      <MenuItem Header="세션(_S)" SubmenuOpened="RefreshMenuActions">
       <MenuItem Header="새 세션…" Click="NewSession"/>
@@ -91,6 +87,7 @@
     </Menu>
    </DockPanel>
   </Border>
+  <Border VerticalAlignment="Bottom" Height="{DynamicResource TitleStripe}" Background="{DynamicResource AccentFill}" IsHitTestVisible="False"/>
   <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="10,8">
    <DockPanel>
     <Button Style="{StaticResource Small}" FontSize="17" Content="&#xE700;" Click="ToggleTree" x:Name="TreeToggleButton" Margin="0,0,10,0"/>
@@ -204,17 +201,18 @@
     </DockPanel>
     <Grid Grid.Row="1" IsHitTestVisible="False" x:Name="LandingArtwork" ClipToBounds="True">
       <Grid.ColumnDefinitions><ColumnDefinition Width="38*"/><ColumnDefinition Width="62*"/></Grid.ColumnDefinitions>
-      <Image Grid.Column="1" Source="{DynamicResource ThemeArt}" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Uniform" MaxWidth="580" RenderOptions.BitmapScalingMode="HighQuality">
-       <Image.OpacityMask>
+      <local:WelcomeImage x:Name="WelcomeArt" Grid.Column="1" Source="{DynamicResource ThemeArt}" ReactorEnabled="{DynamicResource ReactorEnabled}"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Uniform" MaxWidth="580" RenderOptions.BitmapScalingMode="HighQuality">
+       <local:WelcomeImage.OpacityMask>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
          <GradientStop Offset="0" Color="Transparent"/>
          <GradientStop Offset="0.28" Color="#50FFFFFF"/>
          <GradientStop Offset="0.56" Color="White"/>
         </LinearGradientBrush>
-       </Image.OpacityMask>
-      </Image>
+       </local:WelcomeImage.OpacityMask>
+      </local:WelcomeImage>
       <Viewbox Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top" MaxWidth="580"
-               Stretch="Uniform" Visibility="{DynamicResource CliVisible}">
+               Stretch="Uniform" Visibility="{DynamicResource RainVisible}">
        <local:MatrixRain x:Name="BinaryRain" Width="532" Height="648">
         <local:MatrixRain.OpacityMask>
          <RadialGradientBrush Center="0.06,0.50" GradientOrigin="0.06,0.50" RadiusX="0.62" RadiusY="0.33">

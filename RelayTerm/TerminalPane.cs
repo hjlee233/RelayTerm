@@ -38,7 +38,7 @@ public sealed partial class TerminalPane : Border, IDisposable
     private TerminalContainer? container;
     private volatile bool disposed;
     private bool focusRequested;
-    private UiTheme requestedTheme;
+    private UiTheme requestedTheme = ThemeManager.Current;
     private bool themePending = true;
 
     public bool IsRunning => !disposed && (ssh?.Running ?? pty.Running);
@@ -544,13 +544,8 @@ public sealed partial class TerminalPane : Border, IDisposable
         if (disposed || (!themePending && requestedTheme == theme)) return;
         requestedTheme = theme;
         themePending = true;
-        var colors = theme switch
-        {
-            UiTheme.Cyberpunk => Cyberpunk,
-            UiTheme.Matrix => Matrix,
-            _ => Enterprise
-        };
-        var background = Rgb(colors.Background);
+        var colors = theme.Colors;
+        var background = colors["TerminalBackground"];
         Background = new SolidColorBrush(background);
 
         // Hidden tabs keep their HWND and connection. Only defer if the HWND is not ready.
@@ -561,10 +556,10 @@ public sealed partial class TerminalPane : Border, IDisposable
             var nativeTheme = new TerminalTheme
             {
                 DefaultBackground = EasyTerminalControl.ColorToVal(background),
-                DefaultForeground = ColorRef(colors.Foreground),
-                DefaultSelectionBackground = ColorRef(colors.Selection),
+                DefaultForeground = EasyTerminalControl.ColorToVal(colors["TerminalForeground"]),
+                DefaultSelectionBackground = EasyTerminalControl.ColorToVal(colors["TerminalSelection"]),
                 CursorStyle = CursorStyle.SteadyBar,
-                ColorTable = Array.ConvertAll(colors.Ansi, ColorRef)
+                ColorTable = Array.ConvertAll(theme.Ansi, EasyTerminalControl.ColorToVal)
             };
             terminal.SetTheme(nativeTheme, "Cascadia Mono", (short)TerminalFontSize, background);
             themePending = false;
@@ -575,27 +570,6 @@ public sealed partial class TerminalPane : Border, IDisposable
             System.Diagnostics.Debug.WriteLine($"Terminal theme deferred: {ex.GetType().Name}");
         }
     }
-
-    private static Color Rgb(uint value) => Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value);
-    private static uint ColorRef(uint rgb) => EasyTerminalControl.ColorToVal(Rgb(rgb));
-
-    private sealed record TerminalColors(uint Background, uint Foreground, uint Selection, uint[] Ansi);
-
-    private static readonly TerminalColors Enterprise = new(0x111923, 0xD7E0EC, 0x345978,
-    [
-        0x354252, 0xF06F7D, 0x79CD9C, 0xF0C578, 0x74A7EB, 0xC19AE9, 0x69CFD0, 0xDCE2E8,
-        0x889CAF, 0xFF9584, 0x88E8B8, 0xFFE294, 0x95CAFF, 0xDEB1FF, 0x90EBF3, 0xFFFFFF
-    ]);
-    private static readonly TerminalColors Cyberpunk = new(0x0C0B19, 0xD4DFEF, 0x4C376F,
-    [
-        0x453D66, 0xFF507D, 0x57F3BB, 0xF7F63D, 0x74A4FF, 0xD37DF1, 0x43F3FA, 0xEDE8FF,
-        0x9896B8, 0xFF83A8, 0xAAFFDF, 0xFFFF94, 0xADC9FF, 0xFFADFA, 0xAAFFFF, 0xFFFFFF
-    ]);
-    private static readonly TerminalColors Matrix = new(0x010804, 0x79EB90, 0x145433,
-    [
-        0x103822, 0xFF8577, 0x48DB70, 0xD2E968, 0x59B59A, 0xA8D0A5, 0x59EDBA, 0xBAF7BC,
-        0x509F68, 0xFFB199, 0x78FF90, 0xEFFFA3, 0x84D9B9, 0xD4F6CF, 0x9AFFD8, 0xE7FFEA
-    ]);
 
     // The renderer calls Start() on attachment, but TermPTY.Start(command) also
     // starts a reader. Use exactly one background reader so the shell worker can

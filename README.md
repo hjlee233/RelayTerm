@@ -2,7 +2,7 @@
 
 Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 WPF 터미널입니다. 세션을 폴더로 정리하고 최대 네 개의 터미널을 나란히 보면서 선택한 범위에 명령을 보낼 수 있습니다.
 
-[0.5.1 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.5.1/RelayTerm-Portable-0.5.1-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.5.1) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
+[0.5.4 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.5.4/RelayTerm-Portable-0.5.4-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.5.4) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
 
 ![RelayTerm 사이버펑크 테마와 가상 세션 예시](docs/Cyberpunk.png)
 
@@ -21,13 +21,27 @@ Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 
 
 ## 테마 변경
 
-**보기 → 테마**에서 **솔루션 UI (기본)**, **사이버펑크**, **매트릭스 CLI** 중 하나를 선택하세요. 열린 연결과 탭 배치를 유지하면서 메뉴, 세션 목록, 설정 창, 명령 입력 영역과 터미널 색상이 함께 바뀝니다. 도시 야경과 녹색 문자 그래픽은 시작 화면에만 표시합니다. 실행 중인 프로그램이 직접 지정하는 색상은 테마 색상과 다를 수 있습니다.
+**보기 → 테마**에서 **솔루션 UI (기본)**, **사이버펑크**, **매트릭스 CLI**, **자비스 · J.A.R.V.I.S.** 또는 직접 추가한 테마를 선택하세요. 열린 연결과 탭 배치를 유지하면서 메뉴, 세션 목록, 설정 창, 명령 입력 영역과 터미널 색상이 함께 바뀝니다. 도시 야경, 문자 비, 자비스의 원형 계기판은 시작 화면에만 표시합니다. 실행 중인 프로그램이 직접 지정하는 색상은 테마 색상과 다를 수 있습니다.
+
+### 내 테마 추가
+
+1. **보기 → 테마 → 테마 폴더 열기**를 누르세요. 포터블판은 실행 파일 옆 `Themes`, 일반판은 `%APPDATA%\RelayTerm\Config\Themes`가 열립니다.
+2. [뱅가드 전술 콘솔 예제](docs/Vanguard.json)를 열린 폴더로 복사하세요. 직접 제작하려면 실행 파일 옆 `Themes`의 기본 JSON을 복사해 새 파일명과 `name`을 지정하세요.
+3. **보기 → 테마 → 테마 새로 고침**을 누르고 새 이름을 선택하세요. 사용 중인 테마를 수정한 뒤에는 새로 고침만 하면 됩니다. 오류가 있으면 표시된 파일과 항목을 확인하세요.
+
+창과 버튼 배치를 유지하면서 글꼴, 모서리, 창 아이콘, 트리 기호, 탭 번호, 시작 화면 그림·문자 비와 터미널 ANSI 색을 조합할 수 있습니다. [RelayTerm 디자인 가이드](docs/DesignGuide.md)에서 개인 PNG 사용법, 테마 파일 형식, 새 화면 구현 규칙과 배포 전 점검표를 확인하세요.
 
 창 아이콘과 상단 로고의 배경은 솔루션 UI에서 파란색, 사이버펑크에서 노란색, 매트릭스 CLI에서 녹색으로 바뀝니다. 탐색기의 RelayTerm.exe 파일 아이콘은 파란색으로 유지됩니다.
 
-마지막 선택은 일반판에서 `%APPDATA%\RelayTerm\Config\Theme.txt`, 포터블판에서 실행 파일 옆 `Config\Theme.txt`에 자동 저장합니다. 파일이 없거나 값을 읽을 수 없으면 솔루션 UI로 시작합니다. 포터블판을 직접 업그레이드할 때는 이 파일도 함께 옮기면 테마를 유지할 수 있습니다.
+마지막 선택은 일반판에서 `%APPDATA%\RelayTerm\Config\Theme.txt`, 포터블판에서 실행 파일 옆 `Config\Theme.txt`에 자동 저장합니다. 선택한 테마를 찾거나 읽을 수 없으면 솔루션 UI로 시작합니다. 포터블판을 새 폴더로 옮길 때는 이 파일과 `Themes`의 사용자 JSON도 함께 옮기세요.
 
 세션 목록, 터미널, 명령 입력창과 설정 창의 스크롤바도 테마를 따릅니다. 손잡이에 마우스를 올리면 더 굵게 표시됩니다. 휠로 스크롤하거나 손잡이를 끌고, 손잡이 앞뒤의 빈 공간을 클릭해 한 페이지씩 이동할 수 있습니다.
+
+### 자비스 아크 리액터
+
+**보기 → 테마 → 자비스 · J.A.R.V.I.S.**를 선택하고 탭이 없는 시작 화면을 확인하세요. 세 개의 링이 서로 다른 속도로 회전하고 중앙의 청록빛이 천천히 밝아졌다 어두워집니다. 터미널을 열거나 창을 최소화하면 움직임이 멈춥니다.
+
+이전 정적 테마를 사용하는 경우 앱과 `Themes/Jarvis.json`을 함께 업데이트하세요. 기존 `Jarvis.png`는 그대로 사용합니다. 정지 화면을 선호하면 JSON의 `appearance.welcome`을 `"Reactor"`에서 `"Image"`로 바꾸고 **테마 새로 고침**을 누르세요.
 
 ### 매트릭스 CLI 배경 문구
 
@@ -66,7 +80,7 @@ Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 
 
 비밀번호는 Windows 사용자별 DPAPI로 보호하며 %LOCALAPPDATA%\RelayTerm\Credentials에 저장합니다. 이 파일은 포터블 폴더와 설정 백업에 들어가지 않습니다. 다른 PC 또는 Windows 계정에서는 비밀번호를 다시 입력하세요. 사용자 이름·서버·포트가 달라지면 기존 비밀번호 연결을 해제합니다. PEM 경로는 비밀번호 방식으로 바꿔도 유지합니다.
 
-기존 포터블판을 업데이트하려면 앱을 종료한 뒤 새 포터블 ZIP의 **RelayTerm.exe**만 기존 실행 파일과 교체해도 됩니다. 기존 Config, Keys, OpenSSH 폴더와 portable.flag는 그대로 두세요. 일반판은 DLL도 함께 업데이트해야 합니다.
+기존 포터블판을 업데이트하려면 앱을 종료한 뒤 새 포터블 ZIP의 **RelayTerm.exe**만 기존 실행 파일과 교체해도 됩니다. 자비스를 사용하려면 `Themes` 폴더의 `Jarvis.json`과 `Jarvis.png`도 함께 복사하세요. 최신 기본 테마 예제와 가이드는 `Themes`의 기본 JSON 세 개와 `docs` 폴더에 있습니다. 직접 수정한 파일은 먼저 별도 이름으로 보관하세요. 기존 Config, Keys, OpenSSH 폴더와 portable.flag는 그대로 두세요. 일반판은 DLL도 함께 업데이트해야 합니다.
 
 포터블판 0.4.3부터 같은 Windows 계정에서 다른 폴더로 `Config`를 복사한 경우, **사본을 처음 실행할 때** 읽을 수 있는 저장 비밀번호를 사본 전용으로 다시 보호합니다. 사본을 열기 전 원본에서 비밀번호를 삭제하면 복구되지 않을 수 있습니다. 구버전 설정은 처음 열 때 같은 방식으로 분리하며 이전 버전에서 쓰던 암호화 파일은 보존합니다. 사본에서 비밀번호를 바꾸거나 삭제해도 분리된 다른 사본에는 적용되지 않습니다. 이 설정은 비밀번호 백업이 아닙니다.
 
@@ -308,17 +322,46 @@ RelayTerm.Tests는 임시 세션과 가상 탭으로 설정 변환, 세션 파�
 
 ## 새 버전 배포
 
-Windows x64, PowerShell 7.2 이상 및 .NET 10 SDK가 필요합니다. `RelayTerm/RelayTerm.csproj`의 `Version`을 갱신하고 저장소 루트에서 실행하세요.
+Windows x64에서 PowerShell 7.2 이상과 .NET 10 SDK를 사용합니다. **포터블 테스트본과 정식판의 필수 구성은 같습니다.** 테마 변경만 포함하는 버전도 새 PC에서 ZIP 전체를 풀면 바로 실행할 수 있어야 합니다.
+
+### 버전과 파일 이름
+
+`RelayTerm/RelayTerm.csproj`의 `Version`을 갱신하고 [ReleaseLayout.ps1](scripts/ReleaseLayout.ps1)의 `Get-RelayTermTag`가 반환하는 값을 아래 `<버전>`에 사용합니다. 예를 들어 `0.5.3`은 `0.5.3`, `0.6.0`은 `0.6`입니다. 기능이나 테마 이름을 붙이지 않습니다.
+
+| 구분 | 실행 폴더 및 ZIP 내부 최상위 폴더 | ZIP 파일명 |
+|---|---|---|
+| 포터블판 | `RelayTerm-Portable-<버전>/` | `RelayTerm-Portable-<버전>-win-x64.zip` |
+| 일반판 | `RelayTerm-<버전>/` | `RelayTerm-<버전>-win-x64.zip` |
+
+### 패키지 만들기
+
+- **테스트본**은 `develop`의 변경 사항과 새 리소스를 모두 포함한 별도 작업 사본에서 만드세요. 배포 스크립트는 실행한 프로젝트의 `dist`를 정리하므로 정식판이 있는 원본 작업 폴더에서 테스트본을 만들지 마세요. 커밋 전이라면 새 파일도 작업 사본에 반영됐는지 확인하세요.
+- **정식판**은 배포할 커밋의 프로젝트 루트에서 만드세요. 아래 명령으로 먼저 배포 계획을 확인하세요. `-Preview`는 파일을 생성하거나 이동하지 않습니다. 로컬 정식 배포 계획에는 `-IncludeStandard`도 붙이세요.
 
 ```powershell
 pwsh -File .\scripts\Test-ReleaseLayout.ps1
 pwsh -File .\scripts\Publish-RelayTerm.ps1 -Preview
-pwsh -File .\scripts\Publish-RelayTerm.ps1
 ```
 
-스크립트는 공식 OpenSSH ZIP을 내려받아 SHA-256을 검증합니다. 오프라인 환경에서는 동일한 버전의 원본 ZIP 경로를 `-OpenSshZip`으로 지정할 수 있습니다. 이전 배포본이나 개인 설정은 패키지 입력으로 사용하지 않습니다.
+| 목적 | 프로젝트 루트에서 실행할 명령 |
+|---|---|
+| 포터블 테스트본 | `pwsh -File .\scripts\Publish-RelayTerm.ps1` |
+| 로컬 정식 배포 및 두 형식 검증 | `pwsh -File .\scripts\Publish-RelayTerm.ps1 -IncludeStandard` |
 
-기본 배포는 포터블판만 만듭니다. 일반판을 함께 요청받은 경우에만 `-IncludeStandard`를 지정하세요. 생성된 폴더 및 ZIP은 `dist`에 저장합니다. 검증 후 이전 폴더와 ZIP은 `dist/old`로 이동하며 자동 삭제하지 않습니다. GitHub 릴리스에는 태그와 일치하는 `RelayTerm-Portable-<태그>-win-x64.zip`만 첨부합니다.
+`Add-RelayTermPortableAssets`가 OpenSSH 원본 ZIP의 SHA-256을 확인하고 포터블 전용 파일을 추가합니다. `New-VerifiedReleaseZip`이 필수 파일과 ZIP 내부 파일별 해시를 검사합니다. 오프라인에서는 같은 버전의 공식 ZIP 경로를 `-OpenSshZip`으로 지정할 수 있습니다. `dotnet publish`만 실행하면 이 단계가 빠집니다. 테마팩과 부분 업데이트 ZIP은 전체 포터블 패키지와 구분해 배포하세요.
+
+### 포터블 전달 전 점검
+
+- [ ] ZIP을 직접 열어 최상위 폴더가 하나인지, 폴더명과 ZIP 이름, 실행 파일 버전이 일치하는지 확인합니다. 파일 수나 압축 크기만으로 판정하지 않습니다.
+- [ ] `RelayTerm.exe`는 Windows x64용 .NET 런타임 포함 단일 파일로 빌드합니다. 실행 파일 옆에 `portable.flag`, 빈 `Config/`와 `Keys/`가 있어야 합니다. 새 PC에서 플래그가 없으면 일반판 설정 경로로 시작할 수 있습니다.
+- [ ] `OpenSSH/`에 `ssh.exe`, `libcrypto.dll`, `LICENSE.txt`, `NOTICE.txt`가 모두 있어야 합니다.
+- [ ] 루트의 `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.txt`, `DOTNET-LICENSE.txt`, `DOTNET-THIRD-PARTY-NOTICES.txt`와 기본 제공 `Themes/` 및 `docs/` 리소스를 확인합니다. 리소스를 추가할 때는 프로젝트의 게시 항목과 [배포 스크립트](scripts/Publish-RelayTerm.ps1)의 필수·허용 파일 목록을 함께 갱신하세요.
+- [ ] 기존 설정, 사용자 테마, 세션, 비밀번호, 개인 키, 로그가 들어가지 않았는지 확인합니다. 이전 실행 폴더를 재압축하지 않습니다.
+- [ ] 최종 ZIP을 새 폴더에 풀어 창이 응답하는지, 실행 파일 옆 `Config/RelayTerm.json`에 빈 세션 목록이 생성되는지, 정상 종료되는지 확인합니다. 검사용 사본은 배포 ZIP에 다시 넣지 않습니다.
+
+테스트본은 작업 사본의 `dist`에서 검증한 ZIP을 원래 저장소의 `.build/preview-<버전>/`에 복사하고 그곳에 압축을 풉니다. 원본과 복사본의 SHA-256을 비교합니다. 예를 들어 `.build/preview-0.5.3/` 아래에 `RelayTerm-Portable-0.5.3/`과 `RelayTerm-Portable-0.5.3-win-x64.zip`이 나란히 있어야 합니다.
+
+정식 배포 후 `dist/`의 배포물은 최신 일반판·포터블판 실행 폴더 두 개와 ZIP 두 개입니다. 이전 버전 폴더와 ZIP은 스크립트가 `dist/old/`로 이동합니다. 보관본은 삭제하거나 덮어쓰지 않습니다. GitHub 릴리스에는 태그와 일치하는 `RelayTerm-Portable-<태그>-win-x64.zip`만 첨부합니다.
 
 ## 라이선스
 

@@ -340,9 +340,9 @@ public partial class MainWindow
             t.Header.BorderBrush = selected ? accent : Brushes.Transparent;
             t.Label.Foreground = t.Close.Foreground = ThemeBrush(selected ? "TabSelectedInk" : "TabInk");
             t.Label.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-            t.Label.Text = ThemeManager.Current == UiTheme.Matrix ? $"[{t.Id}] {t.Profile.Name}" : t.Name;
+            t.Label.Text = ThemeManager.Current.Appearance.NumberedTabs ? $"[{t.Id}] {t.Profile.Name}" : t.Name;
             t.Dot.Fill = ThemeBrush(t.Terminal.IsRunning ?
-                selected && ThemeManager.Current != UiTheme.Enterprise ? "TabSelectedInk" : "Signal" :
+                selected ? "TabActiveSignal" : "Signal" :
                 t.Terminal.State is "시작 중" or "인증 중" ? "TerminalAccent" : "TerminalError");
             t.Header.ToolTip = $"{t.Name}\n{Description(t.Profile)}  ·  {t.Terminal.State}";
             t.Frame.BorderBrush = t == hoverTarget ? accent : visible.Count > 1 ? (selected ? accent : ThemeBrush("TerminalLine")) : Brushes.Transparent;

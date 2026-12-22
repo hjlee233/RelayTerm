@@ -15,7 +15,7 @@ public sealed class MatrixRain : FrameworkElement
     private const int GlyphWidth = 12;
     private const int Scale = 2;
     private static readonly byte[][] Digits = [Glyph("0"), Glyph("1")];
-    private static readonly Color[] Shades = [Color.FromRgb(44, 206, 88), Color.FromRgb(81, 251, 128), Color.FromRgb(199, 255, 212)];
+    private Color[] shades = [];
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background)
         { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly VisualCollection visuals;
@@ -72,10 +72,12 @@ public sealed class MatrixRain : FrameworkElement
         timer.IsEnabled = animate;
     }
 
-    internal void SetText(byte[] utf8)
+    internal void SetText(byte[] utf8, IReadOnlyDictionary<string, Color> colors)
     {
-        if (!text.AsSpan().SequenceEqual(utf8))
+        Color[] next = [colors["RainTail"], colors["RainBody"], colors["RainHead"], colors["RainGlow"]];
+        if (!text.AsSpan().SequenceEqual(utf8) || !shades.SequenceEqual(next))
         {
+            shades = next;
             text = utf8;
             start = 0;
             visuals.Clear();
@@ -128,7 +130,7 @@ public sealed class MatrixRain : FrameworkElement
             start = (start + 1) % (text.Length * 8);
             double strength = 1.0 - (double)i / count;
             double opacity = Math.Min(.98, light * strength * (i == 0 ? 1.45 : 1));
-            var color = Shades[i == 0 ? 2 : strength > .7 ? 1 : 0];
+            var color = shades[i == 0 ? 2 : strength > .7 ? 1 : 0];
             int offset = (count - 1 - i) * area;
             for (int p = 0; p < area; p++)
             {
@@ -142,8 +144,7 @@ public sealed class MatrixRain : FrameworkElement
         var image = BitmapSource.Create(width, count * Pitch * Scale, 96 * Scale, 96 * Scale,
                                         PixelFormats.Pbgra32, null, pixels, width * 4);
         image.Freeze();
-        var glow = new RadialGradientBrush(Color.FromArgb((byte)(140 * light), 5, 247, 92),
-                                           Color.FromArgb(0, 5, 247, 92));
+        var glow = new RadialGradientBrush(shades[3] with { A = (byte)(140 * light) }, shades[3] with { A = 0 });
         glow.Freeze();
         using var dc = strip.RenderOpen();
         dc.DrawEllipse(glow, null, new Point(0, 0), 12, 16);

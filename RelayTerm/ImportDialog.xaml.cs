@@ -116,7 +116,8 @@ internal partial class ImportDialog : Window
         }
         bool destructive = mode == ImportMode.Replace || changed;
         Apply.Content = mode == ImportMode.Replace ? "전체 교체…" : changed ? "업데이트 확인…" : "가져오기";
-        Apply.SetResourceReference(BackgroundProperty, destructive ? "Danger" : "Teal");
+        Apply.SetResourceReference(BackgroundProperty, destructive ? "Danger" : "AccentFill");
+        Apply.SetResourceReference(ForegroundProperty, destructive ? "Surface" : "OnAccent");
         Description.SetResourceReference(ForegroundProperty, destructive ? "Danger" : "Mute");
         Apply.IsEnabled = hasItems && (mode != ImportMode.Replace || canReplace);
     }

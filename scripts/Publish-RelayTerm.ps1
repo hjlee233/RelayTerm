@@ -75,13 +75,16 @@ function New-VerifiedReleaseZip([string] $Folder) {
     if ($files | Where-Object { $_.Name -match '^(Theme|MatrixText)\.txt$|^(RelayTerm|KeyLinks)\.json$|\.(pem|key|ppk|dpapi|pdb|bak|ini|pfx|log|tmp)$' }) {
         throw '배포할 수 없는 개인 설정이나 파일이 포함되어 있습니다.'
     }
-    foreach ($required in 'LICENSE','README.md','THIRD-PARTY-NOTICES.txt') {
+    $themes = @('Themes/Enterprise.json','Themes/Cyberpunk.json','Themes/Matrix.json',
+        'Themes/Jarvis.json','Themes/Jarvis.png','docs/Jarvis-preview.png',
+        'docs/DesignGuide.md','docs/Vanguard.json','docs/Vanguard-preview.png')
+    foreach ($required in @('LICENSE','README.md','THIRD-PARTY-NOTICES.txt') + $themes) {
         if (!(Test-Path -LiteralPath (Join-Path $Folder $required) -PathType Leaf)) { throw "Missing $required" }
     }
     if ($Folder -eq $portableOut) {
         $allowed = @('RelayTerm.exe','LICENSE','THIRD-PARTY-NOTICES.txt','README.md','portable.flag',
             'DOTNET-LICENSE.txt','DOTNET-THIRD-PARTY-NOTICES.txt','docs/Cyberpunk.png','OpenSSH/ssh.exe','OpenSSH/libcrypto.dll',
-            'OpenSSH/LICENSE.txt','OpenSSH/NOTICE.txt')
+            'OpenSSH/LICENSE.txt','OpenSSH/NOTICE.txt') + $themes
         $names = @($files | ForEach-Object { [IO.Path]::GetRelativePath($Folder, $_.FullName).Replace('\','/') })
         if (Compare-Object $allowed $names) { throw 'Unexpected or missing portable files.' }
     }

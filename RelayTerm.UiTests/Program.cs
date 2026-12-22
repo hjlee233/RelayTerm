@@ -98,12 +98,16 @@ internal static partial class TabTests
     // Always return to the default so a second run starts from the same theme.
     private static readonly (string Name, string Background)[] Themes =
     [
-        ("Cyberpunk", "#0C0B19"), ("Matrix", "#010804"), ("Enterprise", "#111923")
+        ("Cyberpunk", "#0C0B19"), ("Matrix", "#010804"), ("Jarvis", "#030E19"), ("Enterprise", "#111923")
     ];
+
+    private static MenuItem ThemeItem(string id, MainWindow target = null) =>
+        ((MenuItem)(target ?? window).FindName("ThemeMenu")).Items.OfType<MenuItem>()
+            .Single(item => item.Tag is UiTheme theme && theme.Id == id);
 
     private static void ChooseTheme(string name)
     {
-        Find<MenuItem>("Theme" + name).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        ThemeItem(name).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         window.UpdateLayout();
     }
 
@@ -114,6 +118,7 @@ internal static partial class TabTests
             "Enterprise" => 0xFF145DA9,
             "Cyberpunk" => 0xFFF5F337,
             "Matrix" => 0xFFA3FFB3,
+            "Jarvis" => 0xFF59E5FF,
             _ => throw new ArgumentOutOfRangeException(nameof(theme))
         };
 
@@ -161,8 +166,10 @@ internal static partial class TabTests
             await Task.Delay(100);
             menu.IsSubmenuOpen = true;
             await Task.Delay(100);
-            Check(menu.IsVisible && menu.Items.Count == Themes.Length && Themes.All(t => Find<MenuItem>("Theme" + t.Name) is
-                { IsVisible: true, IsEnabled: true, ActualWidth: > 90 }), "Theme submenu contains only the three themes");
+            Check(menu.IsVisible && menu.Items.OfType<MenuItem>().Count(i => i.IsCheckable) == Themes.Length &&
+                Themes.All(t => ThemeItem(t.Name) is { IsVisible: true, IsEnabled: true, ActualWidth: > 90 }) &&
+                menu.Items.OfType<MenuItem>().Where(i => !i.IsCheckable).Select(i => i.Header)
+                    .SequenceEqual(["테마 폴더 열기", "테마 새로 고침"]), "Bundled themes and folder/reload commands");
         }
         finally
         {
@@ -429,7 +436,7 @@ internal static partial class TabTests
         foreach (var (name, _) in Themes)
         {
             ChooseTheme(name);
-            int slot = name == "Enterprise" ? 0 : name == "Cyberpunk" ? 1 : 2;
+            int slot = name == "Enterprise" ? 0 : 1 + Array.FindIndex(Themes, t => t.Name == name);
             row.DrawImage(window.Icon, new Rect(slot * 80, 0, 64, 64));
             var image = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),
                 (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
@@ -438,7 +445,7 @@ internal static partial class TabTests
             if (name == "Matrix" && Environment.GetEnvironmentVariable("RELAYTERM_CAPTURE_RAIN") == "1")
                 CaptureRain(directory);
         }
-        var preview = new RenderTargetBitmap(224, 64, 96, 96, PixelFormats.Pbgra32);
+        var preview = new RenderTargetBitmap(80 * Themes.Length - 16, 64, 96, 96, PixelFormats.Pbgra32);
         preview.Render(icons);
         SavePng(preview, Path.Combine(directory, "ThemeIcons.png"));
     }
@@ -460,9 +467,14 @@ internal static partial class TabTests
             var rain = Find<MatrixRain>("BinaryRain");
             Check(!rain.IsVisible && !((DispatcherTimer)Field(rain, "timer")).IsEnabled,
                 $"{name} terminal tabs keep rain hidden and stopped");
+            if (name == "Jarvis")
+            {
+                var art = Find<WelcomeImage>("WelcomeArt");
+                Check(!art.IsVisible && !((DispatcherTimer)Field(art, "timer")).IsEnabled, "Open tabs prevent reactor startup");
+            }
             Check(panes.Where(p => p.IsVisible).All(p => Visuals<ScrollBar>(p).Any(b =>
                 b.Style == window.FindResource(typeof(ScrollBar)))), $"{name} terminal uses shared scroll style");
-            Check(Themes.All(t => Find<MenuItem>("Theme" + t.Name).IsChecked == (name == t.Name)) &&
+            Check(Themes.All(t => ThemeItem(t.Name).IsChecked == (name == t.Name)) &&
                   File.ReadAllText(Path.Combine(config, "Theme.txt")).Trim() == name,
                   $"{name} selected exclusively and saved");
             var expected = (Color)ColorConverter.ConvertFromString(background);
@@ -547,17 +559,19 @@ internal static partial class TabTests
         store.GetType().GetProperty("Profiles").SetValue(store, profiles);
         store.GetType().GetProperty("Folders").SetValue(store, new[] { "Lab", @"Lab\Sub", "LabOther", "Empty" });
         Call("FillTree", new object[] { null });
-        Check(Find<MenuItem>("ThemeEnterprise").IsChecked, "Enterprise is the default theme");
+        CheckThemeCatalog();
+        Check(ThemeItem("Enterprise").IsChecked, "Enterprise is the default theme");
         CheckThemeIcon(window, "Enterprise");
         CheckArchiveControls();
         CheckSftpEditors(store);
         await CheckThemeMenu();
+        await CheckWelcomeThemes();
         await CheckMatrixText(file);
         ChooseTheme("Matrix");
         try
         {
             var reopened = new MainWindow();
-            Check(((MenuItem)reopened.FindName("ThemeMatrix")).IsChecked, "reopened window loads Matrix preference");
+            Check(ThemeItem("Matrix", reopened).IsChecked, "reopened window loads Matrix preference");
             await Dispatcher.Yield(DispatcherPriority.Loaded);
             CheckThemeIcon(reopened, "Matrix");
             reopened.Close();
@@ -580,8 +594,12 @@ internal static partial class TabTests
         await CheckTerminalNavigation(Panes.Single(pane => pane.IsVisible));
         await CheckTerminalSearch(Panes.Single(pane => pane.IsVisible));
         await CheckInputSettings(Panes.Single(pane => pane.IsVisible));
-        try { await CheckThemes(store, file, profiles.ToArray()); }
-        finally { if (!Find<MenuItem>("ThemeEnterprise").IsChecked) ChooseTheme("Enterprise"); }
+        try
+        {
+            await CheckThemes(store, file, profiles.ToArray());
+            await CheckCustomTheme(file);
+        }
+        finally { if (!ThemeItem("Enterprise").IsChecked) ChooseTheme("Enterprise"); }
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();
         lab = roots[0];
         CheckTabOverflow();

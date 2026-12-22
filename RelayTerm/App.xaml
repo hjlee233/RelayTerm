@@ -46,7 +46,7 @@
       </Setter>
     </Style>
     <Style x:Key="Accent" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="{DynamicResource Teal}"/>
+      <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
       <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="15,6"/>

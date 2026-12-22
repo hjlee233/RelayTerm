@@ -30,7 +30,7 @@
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Teal}"/>
-              <Setter TargetName="Box" Property="Background" Value="{DynamicResource Teal}"/>
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFill}"/>
               <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">

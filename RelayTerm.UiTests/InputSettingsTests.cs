@@ -54,7 +54,7 @@ internal static partial class TabTests
         var previous = Field(window, "inputOptions");
         object remapped = null;
         bool opened = false;
-        _ = window.Dispatcher.InvokeAsync(() =>
+        var edit = window.Dispatcher.InvokeAsync(() =>
         {
             var dialog = window.OwnedWindows.OfType<Window>().Single(w => w.GetType().Name=="InputSettingsDialog");
             opened = true;
@@ -64,6 +64,7 @@ internal static partial class TabTests
                 Capture(dialog,"InputOptions");
                 var pages = Visuals<TabControl>(dialog).Single();
                 pages.SelectedIndex=1;
+                dialog.UpdateLayout(); // Attach the shortcuts page even when screenshots are disabled.
                 Capture(dialog,"KeyOptions");
                 var buttons = ((StackPanel)dialog.FindName("Rows")).Children.OfType<DockPanel>().SelectMany(d => d.Children.OfType<Button>());
                 var key = buttons.Single(b => b.Content?.ToString()=="Ctrl+Shift+F");
@@ -85,6 +86,7 @@ internal static partial class TabTests
             finally { dialog.DialogResult=false; }
         }, DispatcherPriority.ApplicationIdle);
         Call("EditInputSettings", window, new RoutedEventArgs());
+        await edit;
         Check(opened && Find<MenuItem>("KeySearch").InputGestureText=="Ctrl+Shift+F",
             "cancelling input settings retains previous keyboard bindings");
         var tree = Find<TreeView>("Sessions");
