@@ -211,9 +211,9 @@
                   <ComboBoxItem Content="건너뛰기"/>
                   <ComboBoxItem Content="확인 없이 덮어쓰기"/>
                 </ComboBox>
-                <TextBlock Grid.Row="4" Text="업로드 후 연결" Style="{StaticResource Caption}"/>
+                <TextBlock Grid.Row="4" Text="SFTP 연결" Style="{StaticResource Caption}"/>
                 <ComboBox x:Name="ConnectionChoice" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" SelectedIndex="0"
-                          AutomationProperties.Name="업로드 후 SFTP 연결">
+                          AutomationProperties.Name="SFTP 연결" ToolTip="업로드가 끝나거나 SFTP 탐색기를 떠난 뒤 연결 유지 여부">
                   <ComboBoxItem Content="변경 안 함"/>
                   <ComboBoxItem Content="연결 유지"/>
                   <ComboBoxItem Content="연결 종료"/>

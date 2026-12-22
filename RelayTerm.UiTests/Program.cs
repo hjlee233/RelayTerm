@@ -663,6 +663,9 @@ internal static partial class TabTests
 
         await CheckReconnect(profiles[0], profiles[1]);
         await CheckMenuAvailability(profiles[0], profiles[1]);
+        await CheckDirectoryFollower();
+        await CheckBrowserLogin();
+        await CheckFileBrowser(profiles[0], profiles[1]);
 
         // Neither interactive session authenticates. Skip the first, then skip the rest.
         int dialogs = 0;

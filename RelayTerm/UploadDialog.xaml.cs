@@ -20,6 +20,7 @@ internal partial class UploadDialog : Window
     private bool background, started;
     internal event Action<string,double?>? ProgressChanged;
     internal event Action? FinishedStep;
+    internal event Action<string>? Uploaded;
     private readonly Stopwatch timer = new();
     private CancellationTokenSource? pending;
     private UploadPlan? plan;
@@ -359,6 +360,7 @@ internal partial class UploadDialog : Window
                 ? $"\n외 {skipped - skippedPaths.Count:N0}개" : "");
         }
         ProgressChanged?.Invoke($"{Feedback.Text}   ·   {destination}", 1);
+        Uploaded?.Invoke(destination);
         connection = null;
         if (!settings.KeepAlive) session.Reset();
         if (!closing && settings != target.Sftp)

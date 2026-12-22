@@ -1,4 +1,4 @@
-// Offline stand-in for the SSH.NET members consumed by the linked UploadTransfer.cs.
+// Offline stand-in for the SSH.NET members consumed by uploads and downloads.
 // The application project compiles against the actual package. No sockets are used here.
 namespace Renci.SshNet.Common
 {
@@ -10,6 +10,7 @@ namespace Renci.SshNet.Sftp
 {
     internal sealed record ISftpFile(string FullName, bool IsDirectory, long Length, bool IsSymbolicLink)
     {
+        public string Name => FullName[(FullName.LastIndexOf('/') + 1)..];
         public bool IsRegularFile => !IsDirectory && !IsSymbolicLink;
         public DateTime LastWriteTimeUtc => DateTime.UnixEpoch;
     }
@@ -32,6 +33,19 @@ namespace Renci.SshNet
         internal bool SupportPosix { get; init; } = true;
         internal bool SimulateCollision { get; init; }
         internal Action? AfterWrite { get; init; }
+        internal Func<string, Stream>? ReadStream { get; init; }
+
+        public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!Folders.Contains(path)) throw new SftpPathNotFoundException();
+            var prefix = path.TrimEnd('/') + "/";
+            foreach (string item in Folders.Concat(Files.Keys).Concat(Links))
+                if (item.StartsWith(prefix, StringComparison.Ordinal) && item.Length > prefix.Length &&
+                    !item.AsSpan(prefix.Length).Contains('/'))
+                    yield return await GetAsync(item, token);
+        }
 
         public Task<ISftpFile> GetAsync(string path, CancellationToken token)
         {
@@ -54,6 +68,8 @@ namespace Renci.SshNet
         {
             token.ThrowIfCancellationRequested();
             RequireParent(path);
+            if (mode == FileMode.Open && access == FileAccess.Read)
+                return Task.FromResult(ReadStream?.Invoke(path) ?? new MemoryStream(Files[path], writable: false));
             if (mode != FileMode.CreateNew || access != FileAccess.Write)
                 throw new InvalidOperationException("Must use exclusive creation.");
             if (SimulateCollision) Files.Add(path, [99]);

@@ -13,6 +13,7 @@ public partial class MainWindow
     private sealed class Tab(int id, Profile profile, TerminalPane terminal)
     {
         public SftpSession Transfer { get; } = new();
+        public SftpBrowserPane? Browser { get; set; }
         public Profile? StoredProfile { get; set; }
         public Profile? DetachedSession { get; set; }
         public bool ExcludeFromGroupSend { get; set; }
@@ -353,6 +354,7 @@ public partial class MainWindow
         }
         UpdateTargets();
         RefreshTransferStatus();
+        UpdateBrowser();
     }
 
     private void LayoutClick(object sender, RoutedEventArgs e)
@@ -506,6 +508,7 @@ public partial class MainWindow
         {
             // The confirmation dialog pumps messages. Only remove the original tab instances.
             if (targets.Any(t => uploads.GetValueOrDefault(t)?.Busy == true)) prompt += "\n진행 중인 업로드도 취소됩니다.";
+            if (targets.Any(t => t.Browser?.Downloading == true)) prompt += "\n진행 중인 다운로드도 취소됩니다.";
             if (prompt != null && !Confirm(prompt)) return;
             var closing = targets.ToHashSet();
             int first = tabs.FindIndex(closing.Contains);
@@ -558,12 +561,13 @@ public partial class MainWindow
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (waitingForUploads && uploads.Count == 0) return;
+        if (waitingForUploads && uploads.Count == 0 && pendingDownloads.Count == 0) return;
         if (closingTabs) { e.Cancel = true; return; }
         CancelTabDrag();
         closingTabs = true;
         int count = tabs.Count(t => t.Terminal.IsRunning);
         string warning = uploads.Values.Any(d => d.Busy) ? "\n진행 중인 업로드도 취소됩니다." : "";
+        if (pendingDownloads.Count != 0) warning += "\n진행 중인 다운로드도 취소됩니다.";
         if ((count > 0 || warning.Length > 0) && !Confirm($"실행 중인 세션 {count}개를 모두 종료할까요?" + warning))
         {
             closingTabs = false;
@@ -573,6 +577,6 @@ public partial class MainWindow
         var removed = tabs.ToArray();
         tabs.Clear();
         DetachTabs(removed);
-        if (uploads.Count > 0) waitingForUploads = e.Cancel = true;
+        if (uploads.Count > 0 || pendingDownloads.Count > 0) waitingForUploads = e.Cancel = true;
     }
 }

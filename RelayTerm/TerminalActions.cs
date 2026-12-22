@@ -31,7 +31,7 @@ public partial class MainWindow
         QuickHint.Text = KeyQuickConnect.InputGestureText;
         static string Hint(string name, string label) => label.Length == 0 ? name : $"{name} ({label})";
         QuickButton.ToolTip = Hint("새 SSH 연결", QuickHint.Text);
-        TreeToggleButton.ToolTip = Hint("세션 목록 열기 / 닫기", ShowTree.InputGestureText);
+        TreeToggleButton.ToolTip = Hint("왼쪽 패널 열기 / 닫기", ShowTree.InputGestureText);
         PowerButton.ToolTip = Hint("새 PowerShell", KeyPowerShell.InputGestureText);
     }
 

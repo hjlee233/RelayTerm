@@ -16,6 +16,8 @@ internal sealed class RemoteDirectory
     private bool escape;
     private volatile string? current;
     private string? reportedHost;
+    private int commandRevision;
+    internal int CommandRevision => Volatile.Read(ref commandRevision);
 
     // Read the host and path under one lock so a new report cannot change one
     // between the host check and the path lookup.
@@ -42,6 +44,7 @@ internal sealed class RemoteDirectory
             lock (value)
             {
                 current = report = reportedHost = null;
+                Interlocked.Increment(ref commandRevision);
                 fileMatch = dirMatch = 0;
                 escape = false;
                 value.Clear();

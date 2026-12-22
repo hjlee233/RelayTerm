@@ -25,7 +25,7 @@ internal partial class InputSettingsDialog : Window
     private static string TitleFor(InputAction action) => action switch
     {
         InputAction.QuickConnect => "SSH 빠른 연결",
-        InputAction.ToggleTree => "세션 목록 열기 및 닫기",
+        InputAction.ToggleTree => "왼쪽 패널 열기 및 닫기",
         InputAction.PowerShell => "새 PowerShell",
         InputAction.CloseTab => "현재 탭 닫기",
         InputAction.Copy => "터미널 선택 복사",

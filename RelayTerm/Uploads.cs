@@ -133,10 +133,12 @@ public partial class MainWindow
             tab.Profile = tab.Profile with { Sftp = latest.Sftp.ForEdit(latest, tab.Profile) };
             tab.Transfer.Bind(tab.Profile);
         }
+        UpdateBrowser();
     }
 
     private void EndUpload(Tab tab)
     {
+        CloseBrowser(tab);
         var pending = tab.PendingDrop;
         var preview = tab.Preview;
         tab.PendingDrop = tab.Preview = null;
@@ -177,6 +179,7 @@ public partial class MainWindow
             (algorithm, fingerprint) => VerifyServer(tab, profile, algorithm, fingerprint), Remember, saved, VerifyPath)
             { Owner = this, Icon = Icon };
         uploads.Add(tab, dialog);
+        dialog.Uploaded += path => tab.Browser?.UploadedTo(path);
         dialog.ProgressChanged += (label, fraction) =>
         {
             string text = $"↑  {tab.Name}   ·   {label}";
@@ -194,7 +197,7 @@ public partial class MainWindow
             uploads.Remove(tab);
             transfers.Remove(dialog);
             if (!tabs.Contains(tab) || !tab.Terminal.IsRunning) tab.Transfer.Dispose();
-            if (waitingForUploads && uploads.Count == 0) Dispatcher.InvokeAsync(Close);
+            if (waitingForUploads && uploads.Count == 0 && pendingDownloads.Count == 0) Dispatcher.InvokeAsync(Close);
             if (!closingTabs)
             {
                 RefreshSavedTransfers();

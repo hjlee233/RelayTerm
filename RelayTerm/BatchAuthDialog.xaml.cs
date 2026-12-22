@@ -268,7 +268,7 @@ internal partial class BatchAuthDialog : Window
             }
             if (transfer.Conflict is SftpConflict conflict)
                 summary.Add($"같은 이름의 파일  ·  {SftpEditor.ConflictName(conflict)}");
-            if (transfer.KeepAlive is bool keep) summary.Add("업로드 후 SFTP 연결  ·  " + (keep ? "연결 유지" : "종료"));
+            if (transfer.KeepAlive is bool keep) summary.Add("업로드 후 또는 탐색기를 떠날 때  ·  " + (keep ? "SFTP 연결 유지" : "SFTP 연결 종료"));
             if (transfer.UseSshAuth is bool reuse) summary.Add("SFTP 인증  ·  " + (reuse ? "SSH 인증 정보 사용" : "별도 인증"));
             if (transfer.User != null)
                 summary.Add($"별도 사용자 이름 ({preview.Count(p => !p.Sftp.UseSshAuth)}개)  ·  " +

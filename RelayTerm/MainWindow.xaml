@@ -33,6 +33,7 @@
       <MenuItem Header="새 PowerShell" Click="Power" x:Name="KeyPowerShell"/>
       <MenuItem Header="새 명령 프롬프트" Click="Cmd"/>
       <MenuItem x:Name="UploadMenu" Header="파일 업로드…" Click="PickUpload" IsEnabled="False"/>
+      <MenuItem x:Name="BrowserMenu" Header="SFTP 파일 탐색기" Click="ShowBrowser"/>
       <Separator/><MenuItem Header="탭 닫기" Click="CloseActive" x:Name="KeyCloseTab"/>
       <MenuItem Header="종료" Click="Quit"/>
      </MenuItem>
@@ -47,7 +48,7 @@
       <MenuItem Header="키보드 및 마우스 설정…" Click="EditInputSettings"/>
      </MenuItem>
      <MenuItem Header="보기(_V)" SubmenuOpened="RefreshMenuActions">
-      <MenuItem Header="세션 목록" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree"/>
+      <MenuItem Header="왼쪽 패널" x:Name="ShowTree" IsCheckable="True" IsChecked="True" Click="ToggleTree"/>
       <MenuItem Header="명령 창" x:Name="ShowCommands" IsCheckable="True" IsChecked="True" Click="ToggleCommands"/>
       <MenuItem Header="세션 새로 고침" Click="RefreshSessions"/>
       <Separator/>
@@ -132,43 +133,63 @@
     <ColumnDefinition x:Name="SideColumn" Width="292" MinWidth="242"/><ColumnDefinition x:Name="SideGap" Width="5"/><ColumnDefinition MinWidth="430"/>
    </Grid.ColumnDefinitions>
    <Grid x:Name="SidePanel" Background="{DynamicResource Surface}">
-    <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition Height="39"/><RowDefinition Height="34"/><RowDefinition/><RowDefinition Height="37"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition/></Grid.RowDefinitions>
     <DockPanel Background="{DynamicResource PaneHead}" LastChildFill="True">
-     <Button DockPanel.Dock="Right" Content="&#xE711;" Click="ToggleTree" Style="{StaticResource Small}" ToolTip="세션 목록 닫기"/>
-     <Button DockPanel.Dock="Right" Content="&#xE72C;" Click="RefreshSessions" Style="{StaticResource Small}" ToolTip="새로 고침"/>
-     <Button DockPanel.Dock="Right" Content="&#xE70D;" Click="ExpandFolders" Style="{StaticResource Small}" ToolTip="폴더 모두 펼치기 / 접기"/>
-     <TextBlock Text="세션 목록" Margin="12,0,0,0" FontSize="14" FontWeight="SemiBold"/>
-     <TextBlock x:Name="SessionCount" Margin="8,0,0,0" Foreground="{DynamicResource Teal}" FontWeight="SemiBold"/>
+     <Button DockPanel.Dock="Right" Content="&#xE711;" Click="ToggleTree" Style="{StaticResource Small}" ToolTip="왼쪽 패널 닫기"/>
+     <StackPanel DockPanel.Dock="Right" x:Name="TreeTools" Orientation="Horizontal">
+      <Button Content="&#xE70D;" Click="ExpandFolders" Style="{StaticResource Small}" ToolTip="폴더 모두 펼치기 / 접기"/>
+      <Button Content="&#xE72C;" Click="RefreshSessions" Style="{StaticResource Small}" ToolTip="새로 고침"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" Margin="5,4,0,4">
+      <RadioButton GroupName="Sidebar" IsChecked="True" x:Name="SessionView" Click="ShowSessions" Padding="7,4" AutomationProperties.Name="세션 목록">
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="세션 목록"/><TextBlock x:Name="SessionCount" Margin="5,0,0,0" FontWeight="SemiBold"/>
+       </StackPanel>
+      </RadioButton>
+      <RadioButton GroupName="Sidebar" x:Name="FileView" Click="ShowBrowser" Padding="9,4" ToolTip="SFTP 파일 탐색기" Content="SFTP"/>
+     </StackPanel>
     </DockPanel>
-    <DockPanel Grid.Row="1" Margin="5,2,5,3">
-     <Button DockPanel.Dock="Right" x:Name="DeleteItem" Content="&#xE74D;" Style="{StaticResource Small}" Click="DeleteSelected" ToolTip="삭제 (Delete)" AutomationProperties.Name="삭제"/>
-     <Button DockPanel.Dock="Right" x:Name="EditItem" Content="&#xE70F;" Style="{StaticResource Small}" Click="EditSelected" ToolTip="세션 설정 (F2)" AutomationProperties.Name="세션 설정"/>
-     <Button DockPanel.Dock="Right" x:Name="ImportItem" Content="가져오기" Padding="5,3" Click="ImportArchive" ToolTip="RelayTerm에서 내보낸 세션 파일(.relayterm) 가져오기" AutomationProperties.Name="RelayTerm 세션 파일 가져오기"/>
-     <Button x:Name="AddSession" Padding="5,3" Click="NewSession" Foreground="{DynamicResource Link}" Content="+ 새 세션"/>
-     <Button x:Name="AddFolder" Padding="6,3" Click="NewFolder" Content="새 폴더"/>
-    </DockPanel>
-    <Border Grid.Row="2" Style="{StaticResource Field}" Padding="9,0,4,0" Margin="9,0">
-      <DockPanel>
-       <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Foreground="{DynamicResource Mute}" Margin="0,0,7,0"/>
-       <Button DockPanel.Dock="Right" x:Name="ClearSearch" Content="&#xE711;" Click="ResetSearch" Visibility="Collapsed" Style="{StaticResource Small}" ToolTip="검색 지우기"/>
-       <Grid>
-        <TextBlock x:Name="SearchHint" Foreground="{DynamicResource Mute}" Text="폴더, 세션, 호스트 검색" IsHitTestVisible="False" Margin="3,0"/>
-        <TextBox x:Name="Search" TextChanged="FilterChanged" KeyDown="SearchKey" AutomationProperties.Name="세션 검색"/>
-       </Grid>
+    <Grid Grid.Row="1" x:Name="SessionPanel">
+      <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition Height="34"/><RowDefinition/><RowDefinition Height="37"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+      <DockPanel Grid.Row="0" Margin="5,2,5,3">
+       <Button DockPanel.Dock="Right" x:Name="DeleteItem" Content="&#xE74D;" Style="{StaticResource Small}" Click="DeleteSelected" ToolTip="삭제 (Delete)" AutomationProperties.Name="삭제"/>
+       <Button DockPanel.Dock="Right" x:Name="EditItem" Content="&#xE70F;" Style="{StaticResource Small}" Click="EditSelected" ToolTip="세션 설정 (F2)" AutomationProperties.Name="세션 설정"/>
+       <Button DockPanel.Dock="Right" x:Name="ImportItem" Content="가져오기" Padding="5,3" Click="ImportArchive" ToolTip="RelayTerm에서 내보낸 세션 파일(.relayterm) 가져오기" AutomationProperties.Name="RelayTerm 세션 파일 가져오기"/>
+       <Button x:Name="AddSession" Padding="5,3" Click="NewSession" Foreground="{DynamicResource Link}" Content="+ 새 세션"/>
+       <Button x:Name="AddFolder" Padding="6,3" Click="NewFolder" Content="새 폴더"/>
       </DockPanel>
-    </Border>
-    <TreeView x:Name="Sessions" Background="{DynamicResource Surface}" FontFamily="{DynamicResource TreeFont}" FontSize="14" Grid.Row="3" BorderThickness="0" Margin="0,8,0,4" Foreground="{DynamicResource Ink}" KeyDown="TreeKey" SelectedItemChanged="SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
-    <TextBlock Grid.Row="3" x:Name="EmptyList" IsHitTestVisible="False" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Mute}"/>
-    <DockPanel Grid.Row="4" Margin="7,2">
-     <Button DockPanel.Dock="Right" x:Name="ConnectSelection" Content="연결" Style="{StaticResource Accent}" Margin="4,0,0,0" Padding="9,4"
-             IsEnabled="{Binding IsEnabled, ElementName=BatchButton}" Click="OpenSelected" ToolTipService.ShowOnDisabled="True"
-             ToolTip="선택한 세션 또는 폴더의 하위 세션을 각각 새 탭에서 연결 (Enter)"/>
-     <Button DockPanel.Dock="Right" x:Name="BatchButton" Content="일괄 설정…" FontWeight="SemiBold" Padding="6,4"
-             Background="{DynamicResource Selection}" Foreground="{DynamicResource SelectedInk}" Click="EditBatch" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-             ToolTip="폴더 전체 또는 Ctrl·Shift로 선택한 세션의 인증 방식, 사용자명, 비밀번호, PEM 키 및 SFTP 설정 변경"/>
-     <TextBlock x:Name="BatchCount" FontSize="12" Margin="3,0,4,0" Foreground="{DynamicResource Mute}" TextTrimming="CharacterEllipsis"/>
-    </DockPanel>
-    <Button Grid.Row="5" x:Name="ImportStatus" Click="ShowImport" Foreground="{DynamicResource Mute}" FontSize="12" Padding="2,3"/>
+      <Border Grid.Row="1" Style="{StaticResource Field}" Padding="9,0,4,0" Margin="9,0">
+        <DockPanel>
+         <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" Foreground="{DynamicResource Mute}" Margin="0,0,7,0"/>
+         <Button DockPanel.Dock="Right" x:Name="ClearSearch" Content="&#xE711;" Click="ResetSearch" Visibility="Collapsed" Style="{StaticResource Small}" ToolTip="검색 지우기"/>
+         <Grid>
+          <TextBlock x:Name="SearchHint" Foreground="{DynamicResource Mute}" Text="폴더, 세션, 호스트 검색" IsHitTestVisible="False" Margin="3,0"/>
+          <TextBox x:Name="Search" TextChanged="FilterChanged" KeyDown="SearchKey" AutomationProperties.Name="세션 검색"/>
+         </Grid>
+        </DockPanel>
+      </Border>
+      <TreeView x:Name="Sessions" Background="{DynamicResource Surface}" FontFamily="{DynamicResource TreeFont}" FontSize="14" Grid.Row="2" BorderThickness="0" Margin="0,8,0,4" Foreground="{DynamicResource Ink}" KeyDown="TreeKey" SelectedItemChanged="SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+      <TextBlock Grid.Row="2" x:Name="EmptyList" IsHitTestVisible="False" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Mute}"/>
+      <DockPanel Grid.Row="3" Margin="7,2">
+       <Button DockPanel.Dock="Right" x:Name="ConnectSelection" Content="연결" Style="{StaticResource Accent}" Margin="4,0,0,0" Padding="9,4"
+               IsEnabled="{Binding IsEnabled, ElementName=BatchButton}" Click="OpenSelected" ToolTipService.ShowOnDisabled="True"
+               ToolTip="선택한 세션 또는 폴더의 하위 세션을 각각 새 탭에서 연결 (Enter)"/>
+       <Button DockPanel.Dock="Right" x:Name="BatchButton" Content="일괄 설정…" FontWeight="SemiBold" Padding="6,4"
+               Background="{DynamicResource Selection}" Foreground="{DynamicResource SelectedInk}" Click="EditBatch" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+               ToolTip="폴더 전체 또는 Ctrl·Shift로 선택한 세션의 인증 방식, 사용자명, 비밀번호, PEM 키 및 SFTP 설정 변경"/>
+       <TextBlock x:Name="BatchCount" FontSize="12" Margin="3,0,4,0" Foreground="{DynamicResource Mute}" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+      <Button Grid.Row="4" x:Name="ImportStatus" Click="ShowImport" Foreground="{DynamicResource Mute}" FontSize="12" Padding="2,3"/>
+      </Grid>
+    <Grid Grid.Row="1" x:Name="BrowserPanel" Visibility="Collapsed">
+     <StackPanel x:Name="BrowserEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12">
+      <TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;" FontSize="30" HorizontalAlignment="Center" Foreground="{DynamicResource Mute}"/>
+      <TextBlock Text="SSH 세션을 선택하세요" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,12,0,6"/>
+      <TextBlock Text="연결된 SSH 탭의 파일과 폴더를&#10;여기서 보고 내려받을 수 있습니다." TextAlignment="Center" Foreground="{DynamicResource Mute}"/>
+      <Button Content="세션 목록 열기" Click="ShowSessions" Foreground="{DynamicResource Link}" HorizontalAlignment="Center" Margin="0,10"/>
+     </StackPanel>
+     <ContentControl x:Name="BrowserHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    </Grid>
    </Grid>
    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource Line}" ResizeBehavior="PreviousAndNext"/>
    <Grid Grid.Column="2" Background="{DynamicResource TerminalBackground}" ClipToBounds="True">

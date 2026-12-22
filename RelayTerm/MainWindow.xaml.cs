@@ -102,6 +102,7 @@ public partial class MainWindow : Window
         SideGap.Width = new GridLength(hide ? 0 : 5);
         SidePanel.Visibility = Shown(!hide);
         ShowTree.IsChecked = !hide;
+        UpdateBrowser();
     }
     private void ToggleCommands(object sender, RoutedEventArgs e)
     {
@@ -142,6 +143,8 @@ public partial class MainWindow : Window
             return;
         // PreviewKeyDown runs before the tree's KeyDown. Resolve local selection
         // here so a remapped global action cannot consume Ctrl+A first.
+        if (key == Key.A && modifiers == ModifierKeys.Control && BrowserPanel.IsKeyboardFocusWithin)
+            return;
         if (key == Key.A && modifiers == ModifierKeys.Control && e.OriginalSource is Visual source &&
             (source == Sessions || Sessions.IsAncestorOf(source)))
         {
@@ -279,6 +282,7 @@ public partial class MainWindow : Window
             "폴더를 선택하거나 Ctrl 또는 Shift를 누른 채 여러 세션을 클릭한 뒤 ‘일괄 설정’에서 변경할 항목만 지정하세요. 세션 목록의 Ctrl+A는 단축키를 바꿔도 검색 결과 전체를 선택합니다.\n\n" +
             "세션 메뉴에서 전체 또는 선택 항목을 .relayterm 파일로 내보낼 수 있습니다. 파일을 복원하려면 세션 목록 상단의 ‘가져오기’를 누르세요. 외부 INI 폴더는 ‘세션 → 외부 설정 가져오기’에서 선택하세요.\n\n" +
             "세션을 두 번 클릭하거나 빠른 연결에 user@host:port를 입력하세요.\n\n" +
+            "왼쪽 SFTP 탭에서 터미널 경로를 따라가거나 폴더를 탐색하세요. 파일이나 폴더를 선택하고 ‘다운로드’를 눌러 PC에 저장할 수 있습니다.\n\n" +
             "폴더나 여러 세션을 선택하고 Enter를 누르면 각각 새 탭에서 연결합니다. 탭을 좌우로 끌어 순서를 바꾸거나 우클릭으로 다른 탭, 왼쪽·오른쪽 또는 모든 탭을 닫을 수 있습니다.\n\n" +
             "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
             "끊어진 SSH 탭에서 Enter를 누르면 같은 자리에서 다시 연결합니다. 저장된 접속 대상이 바뀌면 연결할 주소를 선택하세요.\n\n" +

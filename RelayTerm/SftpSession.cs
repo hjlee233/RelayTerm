@@ -6,7 +6,7 @@ using Renci.SshNet.Common;
 
 namespace RelayTerm;
 
-// One tab owns one transport. Uploads on that tab are serialized by MainWindow.
+// Each tab has independent transports for uploads and the file browser.
 // No SFTP credentials are written to the session document or shared across tabs.
 internal sealed class SftpSession : IDisposable
 {
@@ -20,9 +20,24 @@ internal sealed class SftpSession : IDisposable
     public bool Cached => Login != null;
     public bool Connected => client?.IsConnected == true;
 
-    public void Bind(Profile target)
+    internal bool RequiresLogin { get; set; }
+
+    // Called once for a new browser in the same tab. Only the protected
+    // login may be reused, never a client that might be uploading a file.
+    internal void CopyLoginTo(SftpSession browser)
     {
-        if (bound != null && (!target.SameTarget(bound) || !target.Sftp.KeepAlive ||
+        if (!Cached || bound == null || !bound.Sftp.KeepAlive || browser.bound != null) return;
+        browser.bound = bound;
+        browser.protectedSecret = protectedSecret?.ToArray();
+        browser.keyPath = keyPath;
+        browser.vault = vault;
+        browser.Login = Login;
+    }
+
+    public void Bind(Profile target, bool browsing = false)
+    {
+        if (bound != null && (!target.SameTarget(bound) || (!browsing && !target.Sftp.KeepAlive) ||
+            bound.Sftp.KeepAlive != target.Sftp.KeepAlive ||
             bound.Sftp.UseSshAuth != target.Sftp.UseSshAuth || bound.Sftp.User != target.Sftp.User ||
             bound.CredentialId != target.CredentialId || bound.Identity != target.Identity || bound.Auth != target.Auth))
             Reset();
@@ -45,8 +60,7 @@ internal sealed class SftpSession : IDisposable
         catch (CryptographicException) { Reset(); }
     }
 
-    public async Task<SftpClient> AcquireAsync(Profile profile, bool saved, string? key, byte[] entered,
-        Func<string, string, bool> verify, CancellationToken token)
+    internal async Task<SftpClient?> ReuseAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (client != null)
@@ -54,9 +68,19 @@ internal sealed class SftpSession : IDisposable
             // A stale connection can still report IsConnected. Probe before writing
             // anything. Never replay a transfer after a partial write.
             var previous = client;
-            if (await Task.Run(() => Alive(previous, token))) return previous;
+            bool alive = await Task.Run(() => Alive(previous, token));
+            token.ThrowIfCancellationRequested();
+            if (previous != client) throw new OperationCanceledException();
+            if (alive) return previous;
             Disconnect();
         }
+        return null;
+    }
+
+    public async Task<SftpClient> AcquireAsync(Profile profile, bool saved, string? key, byte[] entered,
+        Func<string, string, bool> verify, CancellationToken token)
+    {
+        if (await ReuseAsync(token) is { } existing) return existing;
         if (Cached)
         {
             if (Login != profile.User) throw new InvalidOperationException("SFTP 사용자가 변경되었습니다. 다시 인증하세요.");
@@ -70,7 +94,13 @@ internal sealed class SftpSession : IDisposable
         try
         {
             if (key == null && secret.Length == 0) throw new ArgumentException("비밀번호를 입력하세요.");
-            client = await Task.Run(() => Connect(profile, key, secret, verify, token));
+            var connected = await Task.Run(() => Connect(profile, key, secret, verify, token));
+            if (token.IsCancellationRequested)
+            {
+                _ = Task.Run(connected.Dispose);
+                throw new OperationCanceledException(token);
+            }
+            client = connected;
             if (!Cached && profile.Sftp.KeepAlive)
             {
                 if (!saved && secret.Length > 0)
@@ -143,6 +173,7 @@ internal sealed class SftpSession : IDisposable
         protectedSecret = null;
         Login = keyPath = null;
         vault = false;
+        RequiresLogin = false;
         bound = null;
     }
 
