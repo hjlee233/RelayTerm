@@ -8,6 +8,8 @@ namespace RelayTerm;
 
 public partial class MainWindow
 {
+    // This warning belongs to the current app run, not to any tab or saved profile.
+    private static bool allSessionsWarningShown;
     private Scope Mode => AllTabs.IsChecked == true ? Scope.All : OnlyVisible.IsChecked == true ? Scope.Visible : Scope.Current;
 
     private Tab[] Targets()
@@ -33,7 +35,20 @@ public partial class MainWindow
         InputHint.Visibility = Shown(Input.Text.Length == 0);
         UpdateTargets();
     }
-    private void ScopeChanged(object sender, RoutedEventArgs e) { UpdateTargets(); Input.Focus(); }
+    private void ScopeChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateTargets();
+        if (Mode == Scope.All && !allSessionsWarningShown)
+        {
+            allSessionsWarningShown = true;
+            MessageBox.Show(this,
+                "숨겨진 탭과 로컬 셸을 포함해 실행 중인 모든 세션에 명령을 보냅니다.\n\n" +
+                "여러 줄의 명령도 추가 확인 없이 전송되므로 전송 전에 대상을 확인하세요. " +
+                "이 경고는 앱을 다시 시작할 때까지 표시되지 않습니다.",
+                "모든 세션에 명령 전송", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        Input.Focus();
+    }
     private void InputKey(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
@@ -49,7 +64,7 @@ public partial class MainWindow
         string command;
         try { command = Dispatch.Format(Input.Text); }
         catch (ArgumentException ex) { Alert(ex.Message); return; }
-        if (Mode != Scope.Current || command.Count(ch => ch == '\r') > 1)
+        if (Mode == Scope.Visible || (Mode == Scope.Current && command.Count(ch => ch == '\r') > 1))
         {
             string names = string.Join("\n", targets.Select(t => $"{t.Name}   ·   {Description(t.Profile)}"));
             if (!ConfirmDelivery($"세션 {targets.Length}개에 명령을 보낼까요?", names, command)) return;

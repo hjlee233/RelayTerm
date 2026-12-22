@@ -21,6 +21,8 @@ public sealed partial class TerminalPane : Border, IDisposable
     private readonly string commandLine;
     private readonly IntegratedSshConnection? ssh;
     internal event EventHandler? AuthenticationFailed;
+    internal event Action? ReconnectRequested;
+    internal bool CanReconnect => IsSsh && !disposed && !IsRunning && State is "종료" or "실행 실패";
     internal event Action<string[]>? FilesDropped;
     internal event Action<string>? ClipboardRequested;
     private bool reportingRightClick;
@@ -81,6 +83,7 @@ public sealed partial class TerminalPane : Border, IDisposable
 
     private void Activate(object sender, RoutedEventArgs e)
     {
+        if (view == null && CanReconnect && e is MouseButtonEventArgs) Focus();
         if (!disposed && IsVisible) Activated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -334,6 +337,15 @@ public sealed partial class TerminalPane : Border, IDisposable
 
     private void ShowError(Exception ex)
     {
+        // Preserve the terminal HWND, focus and last output when an established
+        // SSH stream ends with an error instead of a clean EOF.
+        if (IsSsh && State == "실행 중" && view != null)
+        {
+            DisconnectReason = ex.GetBaseException().Message;
+            SetState("종료");
+            return;
+        }
+        bool refocus = IsKeyboardFocusWithin || OwnsWindow(GetFocus());
         DetachContainer();
         ssh?.Dispose();
         if (view != null) view.Connection = null;
@@ -344,12 +356,27 @@ public sealed partial class TerminalPane : Border, IDisposable
             Margin = new Thickness(20), Foreground = Brushes.LightSalmon,
             TextWrapping = TextWrapping.Wrap
         };
+        Focusable = IsSsh;
         SetState("실행 실패");
+        if (refocus && CanReconnect && IsVisible) Focus();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    internal string? DisconnectReason { get; private set; }
+
+    internal bool TryReconnect(bool repeat)
+    {
+        if (!CanReconnect || !IsVisible || Keyboard.Modifiers != ModifierKeys.None) return false;
+        if (!repeat) ReconnectRequested?.Invoke();
+        return true;
     }
 
     public void FocusTerminal()
     {
         if (disposed) return;
+        if (view == null && CanReconnect) { if (IsVisible) Focus(); return; }
         focusRequested = view?.IsLoaded != true;
         if (!focusRequested && IsVisible) view!.Focus();
     }
@@ -425,6 +452,11 @@ public sealed partial class TerminalPane : Border, IDisposable
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (!e.Handled && e.Key == Key.Return && TryReconnect(e.IsRepeat))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key is not (Key.Tab or Key.LeftShift or Key.RightShift)) CancelCompletion();
         // Only routed input from this pane can reach this fallback. Text boxes and
         // dialogs outside the terminal keep their own Tab navigation.

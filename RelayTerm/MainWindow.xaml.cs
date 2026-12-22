@@ -207,6 +207,14 @@ public partial class MainWindow : Window
         if (msg.message is not (keyDown or keyUp or systemKeyDown or systemKeyUp) ||
             active?.Terminal is not { } pane || !pane.OwnsWindow(msg.hwnd)) return;
         var key = KeyInterop.KeyFromVirtualKey((int)msg.wParam);
+        // Consume the original press before the native host can translate it
+        // into text or pass it to a fresh login prompt.
+        if (msg.message == keyDown && key == Key.Return &&
+            pane.TryReconnect((msg.lParam.ToInt64() & (1L << 30)) != 0))
+        {
+            handled = true;
+            return;
+        }
         if (msg.message is keyDown or systemKeyDown && key is not (Key.Tab or Key.LeftShift or Key.RightShift))
             pane.CancelCompletion();
         if ((key == Key.F10 || key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None) && pane.IsRunning)
@@ -270,7 +278,8 @@ public partial class MainWindow : Window
             "세션을 두 번 클릭하거나 빠른 연결에 user@host:port를 입력하세요.\n\n" +
             "폴더나 여러 세션을 선택하고 Enter를 누르면 각각 새 탭에서 연결합니다. 탭을 좌우로 끌어 순서를 바꾸거나 우클릭으로 다른 탭, 왼쪽·오른쪽 또는 모든 탭을 닫을 수 있습니다.\n\n" +
             "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
-            "현재 세션은 강조된 탭, 보이는 세션은 분할 화면에 표시된 탭, 모든 세션은 숨겨진 탭까지 포함합니다. 로컬 셸도 대상입니다.\n\n" +
+            "끊어진 SSH 탭의 터미널에서 Enter를 누르면 같은 자리에서 다시 연결합니다.\n\n" +
+            "모든 세션은 숨겨진 탭과 로컬 셸도 포함합니다. 앱 실행 후 처음 선택할 때만 경고하며 이후 명령은 바로 전송합니다.\n\n" +
             "실행 중 표시는 셸 또는 SSH 프로세스 상태입니다. 로그인 완료 여부는 터미널에서 확인하세요. 비밀번호는 하단 입력창에 넣지 마세요.\n\n" +
             "편집 메뉴에서 터미널 출력 검색과 키보드 및 마우스 설정을 이용하세요. Ctrl+휠로 글꼴 크기를 조절합니다.");
 }

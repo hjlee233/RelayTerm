@@ -108,7 +108,7 @@ public partial class MainWindow
         }
     }
 
-    private Tab? PrepareTab(Profile profile, bool prompt, string? warning, GroupOpen? group)
+    private Tab? PrepareTab(Profile profile, bool prompt, string? warning, GroupOpen? group, int? reuseId = null)
     {
         byte[]? secret = null;
         Tab? pending = null;
@@ -167,8 +167,7 @@ public partial class MainWindow
                     if (pending == null || !tabs.Contains(pending)) return;
                     if (!closingTabs && !grouped && active == pending)
                     {
-                        CloseTab(pending);
-                        Open(source, true, profile.Auth == AuthMode.IntegratedKey
+                        Restart(pending, source, profile.Auth == AuthMode.IntegratedKey
                             ? "PEM 파일과 사용자 이름을 확인하세요. 암호화된 키는 키 암호를 입력하세요."
                             : "인증 실패 · 사용자 이름과 비밀번호 또는 서버의 인증 방식을 확인하세요.");
                     }
@@ -184,7 +183,7 @@ public partial class MainWindow
                 }
                 pane = new TerminalPane(cmd);
             }
-            return pending = new Tab(++serial, profile, pane)
+            return pending = new Tab(reuseId ?? ++serial, profile, pane)
             {
                 StoredProfile = savedSession ? (remember && !profile.UsesIntegratedSsh ? profile : source) : null
             };
@@ -198,7 +197,7 @@ public partial class MainWindow
         finally { if (secret != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(secret); }
     }
 
-    private void AttachTab(Tab t)
+    private void AttachTab(Tab t, int? position = null)
     {
         t.Label.Text = t.Name;
         t.Header.SetResourceReference(ThemeBorder.CutProperty, "Bevel");
@@ -210,6 +209,14 @@ public partial class MainWindow
         EnableUploads(t);
         t.Terminal.InputOptions = inputOptions;
         t.Terminal.IsSsh = t.Profile.Kind == ShellKind.Ssh;
+        t.Terminal.ReconnectRequested += () =>
+        {
+            if (active == t && !closingTabs && !reconnecting)
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (active == t && t.Terminal.CanReconnect) Restart(t);
+                });
+        };
         t.Terminal.ClipboardRequested += selection =>
         {
             if (IsEnabled && active == t && visible.Contains(t))
@@ -238,8 +245,9 @@ public partial class MainWindow
             Status.Text = $"{t.Name}  ·  {t.Terminal.State}";
             UpdateUi();
         };
-        tabs.Add(t);
-        Strip.Children.Add(t.Header);
+        int index = position ?? tabs.Count;
+        tabs.Insert(index, t);
+        Strip.Children.Insert(index, t.Header);
         Screen.Children.Add(t.Frame);
     }
 
@@ -311,7 +319,9 @@ public partial class MainWindow
                 t.Terminal.State is "시작 중" or "인증 중" ? "TerminalAccent" : "TerminalError");
             t.Header.ToolTip = $"{t.Name}\n{Description(t.Profile)}  ·  {t.Terminal.State}";
             t.Frame.BorderBrush = t == hoverTarget ? accent : visible.Count > 1 ? (selected ? accent : ThemeBrush("TerminalLine")) : Brushes.Transparent;
-            t.Caption.Text = $"{t.Name}   ·   {t.Terminal.State}";
+            string hint = t.Terminal.CanReconnect ? "   ·   Enter로 다시 연결" : "";
+            t.Caption.Text = $"{t.Name}   ·   {t.Terminal.State}{hint}";
+            t.Caption.ToolTip = t.Terminal.DisconnectReason;
             t.Caption.Foreground = selected ? accent : ThemeBrush("TabInk");
             t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
         }
@@ -341,11 +351,40 @@ public partial class MainWindow
     private void CloseActive(object sender, RoutedEventArgs e) { if (active != null) CloseTab(active); }
     private void Duplicate(object sender, RoutedEventArgs e) { if (active != null) Open(active.Profile); }
     private void Reconnect(object sender, RoutedEventArgs e) { if (active != null) Restart(active); }
-    private void Restart(Tab t)
+    private bool reconnecting;
+    private void Restart(Tab t, Profile? retry = null, string? warning = null)
     {
+        if (closingTabs || reconnecting || !tabs.Contains(t)) return;
         if (t.Terminal.IsRunning || t.Terminal.State is "시작 중" or "인증 중") { Status.Text = "종료된 탭만 다시 연결할 수 있습니다."; return; }
-        CloseTab(t);
-        Open(t.Profile);
+        reconnecting = true;
+        try
+        {
+            // Credentials may require a modal dialog. Keep the original pane
+            // intact until the user completes it and check ownership again.
+            var next = PrepareTab(retry ?? t.Profile, retry != null, warning, null, t.Id);
+            if (next == null)
+            {
+                if (active == t) t.Terminal.FocusTerminal();
+                return;
+            }
+            int index = tabs.IndexOf(t);
+            if (closingTabs || index < 0)
+            {
+                next.Terminal.Dispose();
+                return;
+            }
+            CancelTabDrag();
+            var layout = visible.Select(tab => tab == t ? next : tab).ToArray();
+            var previous = active;
+            next.Terminal.Zoom(t.Terminal.TerminalFontSize - next.Terminal.TerminalFontSize);
+            tabs.RemoveAt(index);
+            DetachTabs([t]);
+            visible.AddRange(layout);
+            active = previous == t ? next : previous;
+            AttachTab(next, index);
+            Select(next);
+        }
+        finally { reconnecting = false; }
     }
 
     private enum TabRange { Left, Right, Others, All }

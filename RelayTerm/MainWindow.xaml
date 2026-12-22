@@ -232,7 +232,7 @@
      <StackPanel Orientation="Horizontal">
       <RadioButton x:Name="OnlyCurrent" Content="현재 세션" IsChecked="True" Click="ScopeChanged"/>
       <RadioButton x:Name="OnlyVisible" Content="보이는 세션" Click="ScopeChanged"/>
-      <RadioButton x:Name="AllTabs" Content="모든 세션" Click="ScopeChanged"/>
+      <RadioButton x:Name="AllTabs" Content="모든 세션" Checked="ScopeChanged"/>
      </StackPanel>
     </Border>
     <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="&#xE711;" Click="ToggleCommands" ToolTip="명령 창 닫기"/>

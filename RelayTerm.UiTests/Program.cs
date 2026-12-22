@@ -574,6 +574,7 @@ internal static partial class TabTests
         lab.IsSelected = true;
         Menu(lab.ContextMenu, "모두 새 탭").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await CheckRunning(4);
+        await CheckAllScope();
         Check(Panes.Count(p => p.IsVisible) == 1, "single layout");
         var dropTargets = Panes.Select(pane => Field(pane, "fileDrop")).ToArray();
         await CheckTerminalFileDrop(Panes.Single(pane => pane.IsVisible));
@@ -659,6 +660,8 @@ internal static partial class TabTests
             "empty screen and command scope reset");
         Check(dropTargets.All(target => (nint)Field(target, "registered") == 0),
             "closing original terminal panes revokes every native drop registration");
+
+        await CheckReconnect(profiles[0], profiles[1]);
 
         // Neither interactive session authenticates. Skip the first, then skip the rest.
         int dialogs = 0;
