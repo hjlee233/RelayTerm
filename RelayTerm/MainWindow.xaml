@@ -60,9 +60,6 @@
        <MenuItem Header="솔루션 UI (기본)" x:Name="ThemeEnterprise" Tag="Enterprise" IsCheckable="True" Click="ChooseTheme"/>
        <MenuItem Header="사이버펑크" x:Name="ThemeCyberpunk" Tag="Cyberpunk" IsCheckable="True" Click="ChooseTheme"/>
        <MenuItem Header="매트릭스 CLI" x:Name="ThemeMatrix" Tag="Matrix" IsCheckable="True" Click="ChooseTheme"/>
-       <Separator/>
-       <MenuItem Header="매트릭스 배경 TXT 불러오기…" x:Name="MatrixImport" Click="ImportMatrixText"/>
-       <MenuItem Header="매트릭스 기본 문구 복원" x:Name="MatrixReset" Click="ResetMatrixText"/>
       </MenuItem>
      </MenuItem>
      <MenuItem Header="세션(_S)" SubmenuOpened="RefreshMenuActions">

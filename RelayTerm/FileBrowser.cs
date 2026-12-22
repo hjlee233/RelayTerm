@@ -8,6 +8,9 @@ internal sealed record RemoteListing(string Directory, string User, IReadOnlyLis
 
 internal interface IBrowserFiles : IDisposable
 {
+    Task CreateAsync(string directory, string name, CancellationToken token);
+    Task RenameAsync(string directory, RemoteEntry item, string name, CancellationToken token);
+    Task DeleteAsync(string directory, IReadOnlyList<RemoteEntry> selection, IProgress<int> progress, CancellationToken token);
     Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token);
     Task WriteAsync(RemoteEntry entry, Stream output, Action<int> report, CancellationToken token);
     Task UploadAsync(UploadPlan plan, string directory, IProgress<UploadProgress> progress,
@@ -48,6 +51,15 @@ internal sealed class BrowserFiles : IBrowserFiles
 
     private SftpClient ListedClient => listedBy is { IsConnected: true } client ? client :
         throw new InvalidOperationException("연결이 끊어졌습니다. 목록을 새로 고친 뒤 다시 선택하세요.");
+
+    public Task CreateAsync(string directory, string name, CancellationToken token) =>
+        RemoteEdits.CreateAsync(ListedClient, directory, name, token);
+
+    public Task RenameAsync(string directory, RemoteEntry item, string name, CancellationToken token) =>
+        RemoteEdits.RenameAsync(ListedClient, directory, item, name, token);
+
+    public Task DeleteAsync(string directory, IReadOnlyList<RemoteEntry> selection, IProgress<int> progress, CancellationToken token) =>
+        RemoteEdits.DeleteAsync(ListedClient, directory, selection, progress, token);
 
     public Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token) =>
         RemoteFiles.ListAsync(ListedClient, path, token);
@@ -120,7 +132,7 @@ public partial class MainWindow
             var remote = new BrowserFiles(this, profile, selected.Transfer,
                 (algorithm, fingerprint) => VerifyServer(selected, profile, algorithm, fingerprint));
             selected.Browser = new SftpBrowserPane(selected.Name, selected.Terminal, profile, remote);
-            selected.Browser.MayUpload = () => selected == active && selected.Profile == profile && CanUpload(selected);
+            selected.Browser.MayWrite = () => selected == active && selected.Profile == profile && CanUpload(selected);
             selected.Browser.TransferStateChanged += (pane, message) =>
             {
                 if (pane.Transferring) browserTransfers.Add(pane);

@@ -11,6 +11,29 @@ internal static partial class TabTests
         internal string[] Downloads;
         internal readonly List<(string Directory, string[] Names)> Uploaded = [];
         internal readonly List<string> Rendered = [];
+        internal readonly List<(string Path, string Name)> Edits = [];
+        internal List<RemoteEntry> Editable;
+        public Task CreateAsync(string directory, string name, CancellationToken token)
+        {
+            Edits.Add((directory, name));
+            Editable.Add(new(name, directory + "/" + name, true, 0, default));
+            return Task.CompletedTask;
+        }
+        public Task RenameAsync(string directory, RemoteEntry item, string name, CancellationToken token)
+        {
+            Edits.Add((item.Path, name));
+            Editable[Editable.IndexOf(item)] = item with { Name = name, Path = directory + "/" + name };
+            return Task.CompletedTask;
+        }
+        public Task DeleteAsync(string directory, IReadOnlyList<RemoteEntry> selection, IProgress<int> progress, CancellationToken token)
+        {
+            foreach (var item in selection)
+            {
+                Edits.Add((item.Path, ""));
+                Editable.Remove(item);
+            }
+            return Task.CompletedTask;
+        }
         public Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token) =>
             Task.FromResult<IReadOnlyList<RemoteEntry>>(path.EndsWith("/empty") ? [] : [
                 new("empty", path + "/empty", true, 0, default),
@@ -39,6 +62,7 @@ internal static partial class TabTests
             if (path == "/slow") await Wait.Task; // Deliberately finish after a later change.
             if (path == "/missing") throw new InvalidOperationException("폴더가 없습니다.");
             if (path == "~") path = "/home/lab";
+            if (Editable != null) return new(path, "lab", Editable.ToArray());
             var time = new DateTime(2026, 1, 1);
             return new(path, "lab", [
                 new("Documents", path + "/Documents", true, 0, time),
@@ -116,6 +140,7 @@ internal static partial class TabTests
             CaptureSettings(side, "Browser" + choice);
         }
         ThemeManager.Apply(theme);
+        await CheckBrowserEdits(page, test[0]);
         await CheckExplorerDrops(page, test[0]);
         Click(page.HomeButton);
         Report(0, "/home/lab/Downloads");

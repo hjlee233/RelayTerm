@@ -49,12 +49,11 @@
     <ListBox x:Name="Files" SelectionMode="Extended" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}"
              HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
              VirtualizingPanel.VirtualizationMode="Recycling" TextSearch.TextPath="Name" SelectionChanged="SelectionChanged"
-             KeyDown="FileKey" AutomationProperties.Name="서버 파일 목록">
+             PreviewMouseRightButtonDown="ListRightClick" KeyDown="FileKey" AutomationProperties.Name="서버 파일 목록">
      <ListBox.ItemContainerStyle>
       <Style TargetType="ListBoxItem">
        <Setter Property="BorderBrush" Value="Transparent"/>
        <EventSetter Event="MouseDoubleClick" Handler="RowDoubleClick"/>
-       <EventSetter Event="PreviewMouseRightButtonDown" Handler="RowRightClick"/>
        <Setter Property="Template">
         <Setter.Value>
          <ControlTemplate TargetType="ListBoxItem">
@@ -95,16 +94,21 @@
       </DataTemplate>
      </ListBox.ItemTemplate>
      <ListBox.ContextMenu>
-      <ContextMenu Opened="MenuOpened">
+      <ContextMenu Opened="MenuOpened" Closed="MenuClosed">
        <MenuItem x:Name="OpenFolderItem" Header="폴더 열기" Click="OpenFolderClick"/>
        <MenuItem x:Name="DownloadItem" Header="다운로드…" Click="DownloadClick"/>
-       <Separator/>
        <MenuItem x:Name="CopyPathItem" Header="경로 복사" Click="CopyClick"/>
+       <Separator x:Name="SelectionSeparator"/>
+       <MenuItem x:Name="NewFolderItem" Header="새 폴더 만들기…" InputGestureText="Ctrl+Shift+N" Click="NewFolderClick"/>
+       <MenuItem x:Name="RenameItem" Header="이름 변경…" InputGestureText="F2" Click="RenameClick"/>
+       <MenuItem x:Name="DeleteItem" Header="삭제…" InputGestureText="Delete" Click="DeleteClick"/>
+       <Separator/>
+       <MenuItem Header="새로 고침" InputGestureText="F5" Click="RefreshClick"/>
       </ContextMenu>
      </ListBox.ContextMenu>
     </ListBox>
     <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0">
-     <TextBlock x:Name="EmptyText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Mute}"/>
+     <TextBlock x:Name="EmptyText" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Mute}"/>
      <Button x:Name="Login" Content="SFTP 연결…" Style="{StaticResource Accent}" Margin="0,9,0,0" HorizontalAlignment="Center" Click="LoginClick" Visibility="Collapsed"/>
     </StackPanel>
     <ProgressBar x:Name="Busy" VerticalAlignment="Top" Height="2" IsIndeterminate="True" BorderThickness="0" Background="{DynamicResource Line}" Foreground="{DynamicResource Teal}" Visibility="Collapsed"/>

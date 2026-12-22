@@ -24,7 +24,7 @@ internal partial class SftpBrowserPane
 
     private string? UploadTarget(DragEventArgs e)
     {
-        if (ExplorerDrag.Active || !CanAcceptUpload || directory == null ||
+        if (ExplorerDrag.Active || !CanWrite || directory == null || Files.ContextMenu.IsOpen ||
             (e.AllowedEffects & DragDropEffects.Copy) == 0 || e.Data is not ITypedDataObject ||
             !e.Data.GetDataPresent(DataFormats.FileDrop, false)) return null;
 

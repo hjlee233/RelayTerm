@@ -12,11 +12,12 @@ internal sealed record DownloadProgress(string Name, int Files, long Bytes);
 
 internal static class RemoteFiles
 {
-    private const int MaxEntries = 100_000;
-    private const int MaxDepth = 64;
+    internal const int MaxEntries = 100_000;
+    internal const int MaxDepth = 64;
     private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
 
-    public static async Task<IReadOnlyList<RemoteEntry>> ListAsync(SftpClient client, string directory, CancellationToken token)
+    public static async Task<IReadOnlyList<RemoteEntry>> ListAsync(SftpClient client, string directory, CancellationToken token,
+        bool forDeletion = false)
     {
         token.ThrowIfCancellationRequested();
         string root = UploadTransfer.Destination(client.WorkingDirectory, directory);
@@ -29,7 +30,12 @@ internal static class RemoteFiles
         {
             token.ThrowIfCancellationRequested();
             string name = item.Name;
-            if (!SafeSegment(name)) continue;
+            if (name is "." or "..") continue;
+            if (!SafeSegment(name))
+            {
+                if (forDeletion) throw new IOException($"안전하게 식별할 수 없는 하위 항목이 있습니다.\n{root}");
+                continue;
+            }
             if (items.Count >= MaxEntries) throw new IOException("한 폴더에 항목이 10만 개를 초과합니다.");
             // Use only the child name, never a path returned by a directory listing.
             bool blocked = item.IsSymbolicLink || !(item.IsDirectory || item.IsRegularFile);
@@ -40,10 +46,10 @@ internal static class RemoteFiles
     }
 
     // SSH.NET can return the resolved target of a link. Windows OpenSSH may append a slash to a drive root.
-    private static bool Direct(ISftpFile info, string path) =>
+    internal static bool Direct(ISftpFile info, string path) =>
         !info.IsSymbolicLink && (info.FullName == path || info.IsDirectory && info.FullName == path + "/");
 
-    private static bool SafeSegment(string name) =>
+    internal static bool SafeSegment(string name) =>
         !string.IsNullOrWhiteSpace(name) && name is not ("." or "..") && !name.Contains('/') && !name.Contains('\\')
         && !name.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029' || char.GetUnicodeCategory(c) == UnicodeCategory.Format);
 

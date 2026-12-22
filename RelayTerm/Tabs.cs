@@ -509,6 +509,7 @@ public partial class MainWindow
             // The confirmation dialog pumps messages. Only remove the original tab instances.
             if (targets.Any(t => uploads.GetValueOrDefault(t)?.Busy == true || t.Browser?.Uploading == true)) prompt += "\n진행 중인 업로드도 취소됩니다.";
             if (targets.Any(t => t.Browser?.Downloading == true)) prompt += "\n진행 중인 다운로드도 취소됩니다.";
+            if (targets.Any(t => t.Browser?.Editing == true)) prompt += "\nSFTP 작업을 중단합니다. 이미 변경하거나 삭제한 항목은 복구되지 않습니다.";
             if (prompt != null && !Confirm(prompt)) return;
             var closing = targets.ToHashSet();
             int first = tabs.FindIndex(closing.Contains);
@@ -569,6 +570,7 @@ public partial class MainWindow
         string warning = uploads.Values.Any(d => d.Busy) || browserTransfers.Any(b => b.Uploading)
             ? "\n진행 중인 업로드도 취소됩니다." : "";
         if (browserTransfers.Any(b => b.Downloading)) warning += "\n진행 중인 다운로드도 취소됩니다.";
+        if (browserTransfers.Any(b => b.Editing)) warning += "\nSFTP 작업을 중단합니다. 이미 변경하거나 삭제한 항목은 복구되지 않습니다.";
         if ((count > 0 || warning.Length > 0) && !Confirm($"실행 중인 세션 {count}개를 모두 종료할까요?" + warning))
         {
             closingTabs = false;

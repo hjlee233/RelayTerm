@@ -27,5 +27,6 @@
     <Compile Include="../RelayTerm/RemoteDirectory.cs" Link="RemoteDirectory.cs" />
     <Compile Include="../RelayTerm/UploadTransfer.cs" Link="UploadTransfer.cs" />
     <Compile Include="../RelayTerm/RemoteFiles.cs" Link="RemoteFiles.cs" />
+    <Compile Include="../RelayTerm/RemoteEdits.cs" Link="RemoteEdits.cs" />
   </ItemGroup>
 </Project>

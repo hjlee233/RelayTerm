@@ -13,15 +13,17 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     private readonly IBrowserFiles files;
     private readonly DirectoryFollower follower = new();
     private CancellationTokenSource? operation;
-    private record Request(string Path, bool Prompt);
+    private record Request(string Path, bool Prompt, string? SelectName = null, string? Feedback = null, bool Error = false);
     private Request? pending;
-    private bool shown, disposed, needsLogin, choosingFolder;
+    private bool shown, disposed, needsLogin, choosingTarget;
     private string? directory, lastShell;
+    private string listedUser = "";
     private bool followOnce, refreshAfterResume;
     internal Profile Profile { get; }
     internal bool Downloading { get; private set; }
     internal bool Uploading { get; private set; }
-    internal bool Transferring => Downloading || Uploading;
+    internal bool Editing { get; private set; }
+    internal bool Transferring => Downloading || Uploading || Editing;
     internal event Action<SftpBrowserPane, string>? TransferStateChanged;
 
     private static string FormatSize(long size) => size switch
@@ -137,7 +139,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
 
     internal void UploadedTo(string path)
     {
-        if (shown && path == directory && operation == null && !choosingFolder && Files.SelectedItems.Count == 0)
+        if (shown && path == directory && operation == null && !choosingTarget && Files.SelectedItems.Count == 0)
             Navigate(path);
     }
 
@@ -150,7 +152,8 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
 
     private async void RunNext()
     {
-        if (disposed || !shown || choosingFolder || dropHover || dragStart != null || operation != null || pending is not { } request) return;
+        if (disposed || !shown || choosingTarget || dropHover || dragStart != null || Files.ContextMenu.IsOpen ||
+            operation != null || pending is not { } request) return;
         pending = null;
         using var stop = operation = new CancellationTokenSource();
         CurrentPath(request.Path);
@@ -174,12 +177,16 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
                 return;
             }
             directory = result.Directory;
+            listedUser = result.User;
             CurrentPath(directory);
             TabLabel.ToolTip = $"{result.User}@{Profile.Host}:{Profile.Port}";
             Files.ItemsSource = result.Entries.Select(e => new Row(e)).ToArray();
-            if (Files.Items.Count > 0) Files.ScrollIntoView(Files.Items[0]);
+            if (request.SelectName != null && directory == request.Path)
+                Files.SelectedItem = Files.Items.Cast<Row>().FirstOrDefault(r => r.Name == request.SelectName);
+            if (Files.Items.Count > 0) Files.ScrollIntoView(Files.SelectedItem ?? Files.Items[0]);
             EmptyText.Text = "빈 폴더입니다.";
-            Message(Follow.IsChecked == true && lastShell == null
+            if (request.Feedback != null) Message(request.Feedback, request.Error);
+            else Message(Follow.IsChecked == true && lastShell == null
                 ? "터미널 경로 미확인 · SFTP 폴더 표시"
                 : $"{result.User}@{Profile.Host}");
         }
@@ -215,12 +222,12 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         Info.SetResourceReference(ForegroundProperty, error ? "Danger" : "Mute");
     }
 
-    private bool CanSelect => operation == null && !choosingFolder && directory != null;
+    private bool CanSelect => operation == null && !choosingTarget && directory != null;
     private bool CanDownload => CanSelect && Files.SelectedItems.Cast<Row>().Any(r => !r.Entry.IsLink);
 
     private void UpdateActions()
     {
-        bool idle = operation == null && !choosingFolder;
+        bool idle = operation == null && !choosingTarget;
         PathBox.IsReadOnly = !idle;
         HomeButton.IsEnabled = GoButton.IsEnabled = RefreshButton.IsEnabled = SyncNow.IsEnabled = Follow.IsEnabled = idle;
         UpButton.IsEnabled = idle && directory != null && directory != "/";
@@ -278,7 +285,11 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
 
     private void FileKey(object sender, KeyEventArgs e)
     {
+        if (CanSelect && e.Key == Key.N && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        { e.Handled = true; NewFolderClick(sender, e); return; }
         if (!CanSelect || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key == Key.F2) { e.Handled = true; RenameClick(sender, e); }
+        if (e.Key == Key.Delete) { e.Handled = true; DeleteClick(sender, e); }
         if (e.Key == Key.Back) { e.Handled = true; ParentClick(sender, e); }
         if (e.Key == Key.Enter) { e.Handled = true; ActivateRow(); }
     }
@@ -287,15 +298,34 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         if (CanSelect && e.ChangedButton == MouseButton.Left)
         { e.Handled = true; ActivateRow(); }
     }
-    private void RowRightClick(object sender, MouseButtonEventArgs e)
+    private void ListRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is ListBoxItem { IsSelected: false } item) Files.SelectedItem = item.DataContext;
+        if (e.OriginalSource is not DependencyObject source) return;
+        if (ItemsControl.ContainerFromElement(Files, source) is ListBoxItem item)
+        {
+            if (!item.IsSelected) Files.SelectedItem = item.DataContext;
+            item.Focus();
+            e.Handled = true;
+        }
+        else Files.UnselectAll();
     }
     private void MenuOpened(object sender, RoutedEventArgs e)
     {
+        bool selected = Files.SelectedItems.Count > 0;
+        var visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        OpenFolderItem.Visibility = DownloadItem.Visibility = CopyPathItem.Visibility = SelectionSeparator.Visibility = visibility;
+        RenameItem.Visibility = DeleteItem.Visibility = visibility;
+        NewFolderItem.IsEnabled = CanWrite;
+        RenameItem.IsEnabled = CanRename;
+        DeleteItem.IsEnabled = CanDelete;
         OpenFolderItem.IsEnabled = CanSelect && Files.SelectedItems.Count == 1 && Files.SelectedItem is Row { Entry.IsDirectory: true };
         CopyPathItem.IsEnabled = CanSelect && Files.SelectedItems.Count > 0;
         DownloadItem.IsEnabled = CanDownload;
+    }
+    private void MenuClosed(object sender, RoutedEventArgs e)
+    {
+        // Let the menu command capture the displayed path before following the shell.
+        if (pending != null) Dispatcher.InvokeAsync(RunNext, System.Windows.Threading.DispatcherPriority.Background);
     }
     private void CopyClick(object sender, RoutedEventArgs e)
     {
@@ -317,11 +347,11 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         if (!CanDownload || !shown) return;
         var selected = Files.SelectedItems.Cast<Row>().Select(r => r.Entry).ToArray();
         var picker = new OpenFolderDialog { Title = $"선택한 {selected.Length}개 항목을 저장할 폴더 선택", AddToRecent = false };
-        choosingFolder = true;
+        choosingTarget = true;
         bool accepted;
         try { accepted = picker.ShowDialog(Window.GetWindow(this)) == true; }
         catch (Exception ex) { Message(ex.Message, true); accepted = false; }
-        finally { choosingFolder = false; }
+        finally { choosingTarget = false; }
         if (accepted && shown && !disposed) await SaveAsync(selected, picker.FolderName);
         else RunNext();
     }
@@ -363,7 +393,8 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     private void CancelClick(object sender, RoutedEventArgs e)
     {
         // Stopping a download must not discard a newer path received from the shell.
-        if (Transferring) Message(Uploading ? "업로드 취소 중…" : "다운로드 취소 중…");
+        if (Editing) Message("SFTP 작업 중단 중…");
+        else if (Transferring) Message(Uploading ? "업로드 취소 중…" : "다운로드 취소 중…");
         else
         {
             pending = null;

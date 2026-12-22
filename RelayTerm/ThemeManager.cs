@@ -160,7 +160,6 @@ public partial class MainWindow
         ThemeEnterprise.IsChecked = ThemeManager.Current == UiTheme.Enterprise;
         ThemeCyberpunk.IsChecked = ThemeManager.Current == UiTheme.Cyberpunk;
         ThemeMatrix.IsChecked = ThemeManager.Current == UiTheme.Matrix;
-        MatrixReset.IsEnabled = File.Exists(MatrixText.FileName(store.FilePath));
         if (ThemeMatrix.IsChecked) BinaryRain.SetText(MatrixText.Load(store.FilePath));
     }
 
@@ -182,36 +181,6 @@ public partial class MainWindow
         {
             Alert($"테마를 적용했지만 다음 실행을 위해 저장하지 못했습니다.\n{ex.Message}");
         }
-    }
-
-    private void ImportMatrixText(object sender, RoutedEventArgs e)
-    {
-        var picker = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "매트릭스 배경 문구 선택 (UTF-8 TXT, 최대 1 MB)",
-            Filter = "텍스트 파일 (*.txt)|*.txt",
-            CheckFileExists = true
-        };
-        if (picker.ShowDialog(this) == true) ChangeMatrixText(picker.FileName);
-    }
-
-    private void ResetMatrixText(object sender, RoutedEventArgs e) => ChangeMatrixText(null);
-
-    private void ChangeMatrixText(string? source)
-    {
-        try
-        {
-            if (source == null) MatrixText.Reset(store.FilePath);
-            else MatrixText.Import(store.FilePath, source);
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-        {
-            Alert($"배경 문구를 변경하지 못했습니다.\n{ex.Message}");
-            return;
-        }
-        SetTheme(UiTheme.Matrix);
-        Status.Text = source == null ? "매트릭스 기본 문구를 복원했습니다." :
-            "매트릭스 배경 문구를 저장했습니다. 열린 탭이 없을 때 시작 화면에 표시됩니다.";
     }
 
     private Brush ThemeBrush(string key) => (Brush)FindResource(key);

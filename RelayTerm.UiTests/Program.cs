@@ -161,8 +161,8 @@ internal static partial class TabTests
             await Task.Delay(100);
             menu.IsSubmenuOpen = true;
             await Task.Delay(100);
-            Check(menu.IsVisible && Themes.All(t => Find<MenuItem>("Theme" + t.Name) is
-                { IsVisible: true, IsEnabled: true, ActualWidth: > 90 }), "View and Theme submenus open with all three options");
+            Check(menu.IsVisible && menu.Items.Count == Themes.Length && Themes.All(t => Find<MenuItem>("Theme" + t.Name) is
+                { IsVisible: true, IsEnabled: true, ActualWidth: > 90 }), "Theme submenu contains only the three themes");
         }
         finally
         {
@@ -231,27 +231,25 @@ internal static partial class TabTests
     private static async Task CheckMatrixText(string file)
     {
         var config = Path.GetDirectoryName(file);
-        string source = Path.Combine(config, "matrix-test-input.txt");
         string saved = Path.Combine(config, "MatrixText.txt");
         var original = File.ReadAllBytes(file);
         var rain = Find<MatrixRain>("BinaryRain");
         var timer = (DispatcherTimer)Field(rain, "timer");
         var sample = string.Concat(Enumerable.Range(0, 100).Select(i => $"별빛 {i} 🌏\r\n"));
         var data = Encoding.UTF8.GetBytes(sample);
-        Check(!File.Exists(saved) && !File.Exists(source), "isolated background fixture");
+        Check(!File.Exists(saved), "isolated background fixture");
         try
         {
             ChooseTheme("Matrix");
             var initial = (byte[])Field(rain, "text");
-            Check(rain.IsVisible && initial.Length > 0 && timer.IsEnabled &&
-                  Find<MenuItem>("MatrixImport").IsEnabled && !Find<MenuItem>("MatrixReset").IsEnabled,
+            Check(rain.IsVisible && initial.Length > 0 && timer.IsEnabled,
                   "default binary background starts animating");
             await CheckFallingDigits(rain, "default");
-            File.WriteAllText(source, sample, Encoding.Unicode);
-            Call("ChangeMatrixText", source);
-            window.UpdateLayout();
+            ChooseTheme("Enterprise");
+            File.WriteAllBytes(saved, data);
+            ChooseTheme("Matrix");
             Check(File.ReadAllBytes(saved).SequenceEqual(data) && timer.IsEnabled &&
-                  ((byte[])Field(rain, "text")).SequenceEqual(data), "long UTF-16 TXT animates as UTF-8");
+                  ((byte[])Field(rain, "text")).SequenceEqual(data), "previously saved background still animates");
             await CheckFallingDigits(rain, "custom");
             try
             {
@@ -270,17 +268,17 @@ internal static partial class TabTests
             ChooseTheme("Cyberpunk");
             Check(!timer.IsEnabled && !rain.IsVisible, "other themes stop rain");
             ChooseTheme("Matrix");
-            Check(timer.IsEnabled && ((byte[])Field(rain, "text")).SequenceEqual(data) && Find<MenuItem>("MatrixReset").IsEnabled,
+            Check(timer.IsEnabled && ((byte[])Field(rain, "text")).SequenceEqual(data) && File.ReadAllBytes(saved).SequenceEqual(data),
                 "custom text survives theme switch");
-            Find<MenuItem>("MatrixReset").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Check(!File.Exists(saved) && File.ReadAllText(source) == sample &&
-                  ((byte[])Field(rain, "text")).SequenceEqual(initial) && timer.IsEnabled &&
-                  original.SequenceEqual(File.ReadAllBytes(file)), "restore preserves source and sessions");
-            await CheckFallingDigits(rain, "reset default");
+            ChooseTheme("Enterprise");
+            File.Delete(saved);
+            ChooseTheme("Matrix");
+            Check(!File.Exists(saved) && ((byte[])Field(rain, "text")).SequenceEqual(initial) && timer.IsEnabled &&
+                  original.SequenceEqual(File.ReadAllBytes(file)), "missing custom text restores default and preserves sessions");
+            await CheckFallingDigits(rain, "fallback default");
         }
         finally
         {
-            File.Delete(source);
             File.Delete(saved);
             ChooseTheme("Enterprise");
         }

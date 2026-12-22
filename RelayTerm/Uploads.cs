@@ -12,7 +12,8 @@ public partial class MainWindow
     private bool waitingForTransfers;
 
     private bool CanUpload(Tab t) => !closingTabs && tabs.Contains(t) && t.Profile.Kind == ShellKind.Ssh
-        && t.Terminal.IsRunning && t.PendingDrop == null && t.Browser?.Uploading != true && !uploads.ContainsKey(t);
+        && t.Terminal.IsRunning && t.PendingDrop == null && t.Browser is not { Uploading: true } and not { Editing: true }
+        && !uploads.ContainsKey(t);
 
     private static UploadLookup Lookup(Tab t) =>
         new(t.Profile, t.Directory.CurrentFor(t.Profile.Host), t.Terminal.DirectoryProbe);

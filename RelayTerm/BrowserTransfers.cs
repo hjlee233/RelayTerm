@@ -7,8 +7,8 @@ namespace RelayTerm;
 
 internal partial class SftpBrowserPane
 {
-    internal Func<bool>? MayUpload { get; set; }
-    private bool CanAcceptUpload => shown && !disposed && CanSelect && dragStart == null && (MayUpload?.Invoke() ?? true);
+    internal Func<bool>? MayWrite { get; set; }
+    private bool CanWrite => shown && !disposed && CanSelect && dragStart == null && (MayWrite?.Invoke() ?? true);
 
     // Pin the destination and reserve the browser transport before returning to OLE.
     // The actual work (including file access and conflict prompts) starts afterwards.

@@ -1,4 +1,4 @@
-// Offline stand-in for the SSH.NET members consumed by uploads and downloads.
+// Offline stand-in for the SSH.NET members consumed by transfers and remote edits.
 // The application project compiles against the actual package. No sockets are used here.
 namespace Renci.SshNet.Common
 {
@@ -81,8 +81,24 @@ namespace Renci.SshNet
         {
             RequireParent(to);
             if (isPosix && !SupportPosix) throw new NotSupportedException("No POSIX rename");
-            if (!isPosix && Files.ContainsKey(to)) throw new IOException("Already exists");
+            if (Folders.Contains(to) || Links.Contains(to) || !isPosix && Files.ContainsKey(to))
+                throw new IOException("Already exists");
             Renamed.Add((from, to, isPosix));
+            if (Folders.Remove(from))
+            {
+                Folders.Add(to);
+                foreach (var child in Folders.Where(p => p.StartsWith(from + "/", StringComparison.Ordinal)).ToArray())
+                {
+                    Folders.Remove(child);
+                    Folders.Add(to + child[from.Length..]);
+                }
+                foreach (var child in Files.Keys.Where(p => p.StartsWith(from + "/", StringComparison.Ordinal)).ToArray())
+                {
+                    Files[to + child[from.Length..]] = Files[child];
+                    Files.Remove(child);
+                }
+                return;
+            }
             Files[to] = Files[from];
             Files.Remove(from);
         }
@@ -92,6 +108,16 @@ namespace Renci.SshNet
             token.ThrowIfCancellationRequested();
             Deleted.Add(path);
             Files.Remove(path);
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteDirectoryAsync(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Folders.Concat(Files.Keys).Concat(Links).Any(p => p.StartsWith(path + "/", StringComparison.Ordinal)))
+                throw new IOException("Not empty");
+            if (!Folders.Remove(path)) throw new SftpPathNotFoundException();
+            Deleted.Add(path);
             return Task.CompletedTask;
         }
 

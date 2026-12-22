@@ -145,6 +145,9 @@ public partial class MainWindow : Window
         // here so a remapped global action cannot consume Ctrl+A first.
         if (key == Key.A && modifiers == ModifierKeys.Control && BrowserPanel.IsKeyboardFocusWithin)
             return;
+        if (BrowserHost.Content is SftpBrowserPane page && page.Files.IsKeyboardFocusWithin &&
+            ((key is Key.F2 or Key.Delete && modifiers == ModifierKeys.None) ||
+             (key == Key.N && modifiers == (ModifierKeys.Control | ModifierKeys.Shift)))) return;
         if (key == Key.A && modifiers == ModifierKeys.Control && e.OriginalSource is Visual source &&
             (source == Sessions || Sessions.IsAncestorOf(source)))
         {
