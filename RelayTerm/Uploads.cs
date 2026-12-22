@@ -9,10 +9,10 @@ public partial class MainWindow
     private UploadDialog? displayedTransfer;
     private readonly Dictionary<Tab, UploadDialog> uploads = [];
     private Tab? hoverTarget;
-    private bool waitingForUploads;
+    private bool waitingForTransfers;
 
     private bool CanUpload(Tab t) => !closingTabs && tabs.Contains(t) && t.Profile.Kind == ShellKind.Ssh
-        && t.Terminal.IsRunning && t.PendingDrop == null && !uploads.ContainsKey(t);
+        && t.Terminal.IsRunning && t.PendingDrop == null && t.Browser?.Uploading != true && !uploads.ContainsKey(t);
 
     private static UploadLookup Lookup(Tab t) =>
         new(t.Profile, t.Directory.CurrentFor(t.Profile.Host), t.Terminal.DirectoryProbe);
@@ -197,7 +197,7 @@ public partial class MainWindow
             uploads.Remove(tab);
             transfers.Remove(dialog);
             if (!tabs.Contains(tab) || !tab.Terminal.IsRunning) tab.Transfer.Dispose();
-            if (waitingForUploads && uploads.Count == 0 && pendingDownloads.Count == 0) Dispatcher.InvokeAsync(Close);
+            if (waitingForTransfers && uploads.Count == 0 && browserTransfers.Count == 0) Dispatcher.InvokeAsync(Close);
             if (!closingTabs)
             {
                 RefreshSavedTransfers();

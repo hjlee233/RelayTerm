@@ -1,4 +1,5 @@
 using System.Windows;
+using System.IO;
 using Renci.SshNet;
 
 namespace RelayTerm;
@@ -7,6 +8,10 @@ internal sealed record RemoteListing(string Directory, string User, IReadOnlyLis
 
 internal interface IBrowserFiles : IDisposable
 {
+    Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token);
+    Task WriteAsync(RemoteEntry entry, Stream output, Action<int> report, CancellationToken token);
+    Task UploadAsync(UploadPlan plan, string directory, IProgress<UploadProgress> progress,
+        Func<string, OverwriteChoice> conflict, CancellationToken token);
     Task<RemoteListing?> ReadAsync(string path, bool prompt, CancellationToken token);
     Task<DownloadResult> DownloadAsync(IReadOnlyList<RemoteEntry> selection, string destination,
         IProgress<DownloadProgress> progress, CancellationToken token);
@@ -41,11 +46,23 @@ internal sealed class BrowserFiles : IBrowserFiles
         return new(directory, client.ConnectionInfo.Username, entries);
     }
 
+    private SftpClient ListedClient => listedBy is { IsConnected: true } client ? client :
+        throw new InvalidOperationException("연결이 끊어졌습니다. 목록을 새로 고친 뒤 다시 선택하세요.");
+
+    public Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token) =>
+        RemoteFiles.ListAsync(ListedClient, path, token);
+
+    public Task WriteAsync(RemoteEntry entry, Stream output, Action<int> report, CancellationToken token) =>
+        RemoteFiles.WriteContentAsync(ListedClient, entry, output, new byte[65536], report, token);
+
+    public Task UploadAsync(UploadPlan plan, string directory, IProgress<UploadProgress> progress,
+        Func<string, OverwriteChoice> conflict, CancellationToken token) =>
+        UploadTransfer.RunAsync(ListedClient, plan, directory, progress, conflict, token, requireExistingRoot: true);
+
     public Task<DownloadResult> DownloadAsync(IReadOnlyList<RemoteEntry> selection, string destination,
         IProgress<DownloadProgress> progress, CancellationToken token)
     {
-        if (listedBy is not { IsConnected: true } client)
-            throw new InvalidOperationException("연결이 끊어졌습니다. 목록을 새로 고친 뒤 다시 선택하세요.");
+        var client = ListedClient;
         return Task.Run(() => RemoteFiles.DownloadAsync(client, selection, destination, progress, token), token);
     }
 
@@ -54,7 +71,7 @@ internal sealed class BrowserFiles : IBrowserFiles
 
 public partial class MainWindow
 {
-    private readonly HashSet<SftpBrowserPane> pendingDownloads = [];
+    private readonly HashSet<SftpBrowserPane> browserTransfers = [];
 
     private void ShowBrowser(object sender, RoutedEventArgs e)
     {
@@ -87,7 +104,7 @@ public partial class MainWindow
         foreach (var tab in tabs)
         {
             if (tab.Browser is not { } browser) continue;
-            if (!browser.Downloading && (browser.Profile != tab.Profile ||
+            if (!browser.Transferring && (browser.Profile != tab.Profile ||
                 (tab != selected && !tab.Profile.Sftp.KeepAlive))) CloseBrowser(tab);
         }
         if (BrowserHost.Content is SftpBrowserPane previous && previous != selected?.Browser)
@@ -103,15 +120,17 @@ public partial class MainWindow
             var remote = new BrowserFiles(this, profile, selected.Transfer,
                 (algorithm, fingerprint) => VerifyServer(selected, profile, algorithm, fingerprint));
             selected.Browser = new SftpBrowserPane(selected.Name, selected.Terminal, profile, remote);
-            selected.Browser.DownloadStateChanged += (pane, message) =>
+            selected.Browser.MayUpload = () => selected == active && selected.Profile == profile && CanUpload(selected);
+            selected.Browser.TransferStateChanged += (pane, message) =>
             {
-                if (pane.Downloading) pendingDownloads.Add(pane);
-                else pendingDownloads.Remove(pane);
-                if (waitingForUploads && uploads.Count == 0 && pendingDownloads.Count == 0)
+                if (pane.Transferring) browserTransfers.Add(pane);
+                else browserTransfers.Remove(pane);
+                if (waitingForTransfers && uploads.Count == 0 && browserTransfers.Count == 0)
                     Dispatcher.InvokeAsync(Close);
                 if (!closingTabs)
                 {
                     Status.Text = $"{selected.Name}   ·   {message}";
+                    UploadMenu.IsEnabled = active != null && CanUpload(active);
                     UpdateBrowser();
                 }
             };

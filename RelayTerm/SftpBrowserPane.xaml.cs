@@ -20,7 +20,9 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     private bool followOnce, refreshAfterResume;
     internal Profile Profile { get; }
     internal bool Downloading { get; private set; }
-    internal event Action<SftpBrowserPane, string>? DownloadStateChanged;
+    internal bool Uploading { get; private set; }
+    internal bool Transferring => Downloading || Uploading;
+    internal event Action<SftpBrowserPane, string>? TransferStateChanged;
 
     private static string FormatSize(long size) => size switch
     {
@@ -46,6 +48,8 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         Profile = profile;
         this.terminal = terminal;
         this.files = files;
+        EnableFileDrop();
+        EnableExplorerDrag();
         TabLabel.Text = label;
         TabLabel.ToolTip = $"{profile.Host}:{profile.Port}";
         CurrentPath(profile.Sftp.Folder);
@@ -67,10 +71,10 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         terminal.OutputObserved += follower.ObserveOutput;
         if (Follow.IsChecked == true)
         {
-            refreshAfterResume = directory != null && !Downloading;
+            refreshAfterResume = directory != null && !Transferring;
             Track();
         }
-        else if (!Downloading) Navigate(directory ?? Profile.Sftp.Folder);
+        else if (!Transferring) Navigate(directory ?? Profile.Sftp.Folder);
     }
 
     internal void Pause()
@@ -80,7 +84,9 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         terminal.OutputObserved -= follower.ObserveOutput;
         follower.Stop();
         pending = null;
-        if (!Downloading)
+        ClearDragStart();
+        EndFileHover();
+        if (!Transferring)
         {
             operation?.Cancel();
             if (directory != null) CurrentPath(directory);
@@ -144,7 +150,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
 
     private async void RunNext()
     {
-        if (disposed || !shown || choosingFolder || operation != null || pending is not { } request) return;
+        if (disposed || !shown || choosingFolder || dropHover || dragStart != null || operation != null || pending is not { } request) return;
         pending = null;
         using var stop = operation = new CancellationTokenSource();
         CurrentPath(request.Path);
@@ -221,10 +227,10 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         Files.IsEnabled = CanSelect;
         Empty.Visibility = Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Busy.Visibility = operation != null ? Visibility.Visible : Visibility.Collapsed;
-        Download.Visibility = Downloading ? Visibility.Collapsed : Visibility.Visible;
+        Download.Visibility = Transferring ? Visibility.Collapsed : Visibility.Visible;
         Download.IsEnabled = CanDownload;
         Cancel.Visibility = operation == null ? Visibility.Collapsed : Visibility.Visible;
-        if (!Downloading)
+        if (!Transferring)
             Count.Text = Files.SelectedItems.Count == 0 ? $"항목 {Files.Items.Count:N0}개" : $"{Files.SelectedItems.Count:N0}개 선택";
     }
 
@@ -328,7 +334,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         Count.Text = "다운로드 준비 중…";
         UpdateActions();
         Message("같은 이름은 번호를 붙여 저장합니다.");
-        DownloadStateChanged?.Invoke(this, Count.Text);
+        TransferStateChanged?.Invoke(this, Count.Text);
         string outcome;
         bool error = false;
         try
@@ -351,13 +357,13 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         Downloading = false;
         Message(outcome, error);
         FinishOperation();
-        DownloadStateChanged?.Invoke(this, outcome);
+        TransferStateChanged?.Invoke(this, outcome);
     }
 
     private void CancelClick(object sender, RoutedEventArgs e)
     {
         // Stopping a download must not discard a newer path received from the shell.
-        if (Downloading) Message("다운로드 취소 중…");
+        if (Transferring) Message(Uploading ? "업로드 취소 중…" : "다운로드 취소 중…");
         else
         {
             pending = null;

@@ -8,8 +8,8 @@ namespace RelayTerm;
 
 public partial class MainWindow
 {
-    // This warning belongs to the current app run, not to any tab or saved profile.
-    private static bool allSessionsWarningShown;
+    // Each group scope gets its own warning for the lifetime of this app run.
+    private static readonly HashSet<Scope> warnedScopes = [];
     private Scope Mode => AllTabs.IsChecked == true ? Scope.All : OnlyVisible.IsChecked == true ? Scope.Visible : Scope.Current;
 
     private Tab[] Candidates()
@@ -71,15 +71,18 @@ public partial class MainWindow
     private void ScopeChanged(object sender, RoutedEventArgs e)
     {
         UpdateTargets();
-        if (Mode == Scope.All && !allSessionsWarningShown)
+        var scope = Mode;
+        if (scope is Scope.All or Scope.Visible && warnedScopes.Add(scope))
         {
-            allSessionsWarningShown = true;
-            MessageBox.Show(this,
-                "숨겨진 탭과 로컬 셸을 포함해 실행 중인 모든 세션에 명령을 보냅니다.\n" +
+            string audience = scope == Scope.All
+                ? "숨겨진 탭과 로컬 셸을 포함해 실행 중인 모든 세션에 명령을 보냅니다."
+                : "전송할 때 화면에 보이는 실행 중인 세션에 명령을 보냅니다. 탭이나 분할 화면을 바꾸면 전송 대상도 달라집니다.";
+            string title = scope == Scope.All ? "모든 세션에 명령 전송" : "보이는 세션에 명령 전송";
+            MessageBox.Show(this, audience + "\n" +
                 "로그인을 마치지 않은 탭은 전송 대상 버튼을 눌러 제외하세요.\n\n" +
                 "여러 줄의 명령도 추가 확인 없이 전송되므로 전송 전에 대상을 확인하세요. " +
                 "이 경고는 앱을 다시 시작할 때까지 표시되지 않습니다.",
-                "모든 세션에 명령 전송", MessageBoxButton.OK, MessageBoxImage.Warning);
+                title, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         Input.Focus();
     }
@@ -104,7 +107,7 @@ public partial class MainWindow
         string command;
         try { command = Dispatch.Format(source); }
         catch (ArgumentException ex) { Alert(ex.Message); return; }
-        if (Mode == Scope.Visible || (Mode == Scope.Current && command.Count(ch => ch == '\r') > 1))
+        if (scope == Scope.Current && command.Count(ch => ch == '\r') > 1)
         {
             string names = string.Join("\n", targets.Select(TargetInfo));
             if (!ConfirmDelivery($"세션 {targets.Length}개에 명령을 보낼까요?", names, command)) return;

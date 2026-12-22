@@ -252,7 +252,7 @@
     <Border Background="{DynamicResource PaneHead}" Padding="2" VerticalAlignment="Center" CornerRadius="{DynamicResource Round}">
      <StackPanel Orientation="Horizontal">
       <RadioButton x:Name="OnlyCurrent" Content="현재 세션" IsChecked="True" Click="ScopeChanged"/>
-      <RadioButton x:Name="OnlyVisible" Content="보이는 세션" Click="ScopeChanged"/>
+      <RadioButton x:Name="OnlyVisible" Content="보이는 세션" Checked="ScopeChanged"/>
       <RadioButton x:Name="AllTabs" Content="모든 세션" Checked="ScopeChanged"/>
      </StackPanel>
     </Border>

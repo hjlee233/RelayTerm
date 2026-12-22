@@ -9,6 +9,28 @@ internal static partial class TabTests
         internal bool Ended, Block;
         internal readonly List<string> Requests = [];
         internal string[] Downloads;
+        internal readonly List<(string Directory, string[] Names)> Uploaded = [];
+        internal readonly List<string> Rendered = [];
+        public Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<RemoteEntry>>(path.EndsWith("/empty") ? [] : [
+                new("empty", path + "/empty", true, 0, default),
+                new("한글.txt", path + "/한글.txt", false, 3, default)
+            ]);
+
+        public Task WriteAsync(RemoteEntry entry, System.IO.Stream output, Action<int> report, CancellationToken token)
+        {
+            Rendered.Add(entry.Path);
+            output.Write(new byte[] { 1, 3, 5 });
+            report(3);
+            return Task.CompletedTask;
+        }
+
+        public Task UploadAsync(UploadPlan plan, string directory, IProgress<UploadProgress> progress,
+            Func<string, OverwriteChoice> conflict, CancellationToken token)
+        {
+            lock (Uploaded) Uploaded.Add((directory, plan.Items.Select(i => i.RelativePath).ToArray()));
+            return Task.CompletedTask;
+        }
         internal TaskCompletionSource Wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<RemoteListing> ReadAsync(string path, bool prompt, CancellationToken token)
@@ -94,6 +116,7 @@ internal static partial class TabTests
             CaptureSettings(side, "Browser" + choice);
         }
         ThemeManager.Apply(theme);
+        await CheckExplorerDrops(page, test[0]);
         Click(page.HomeButton);
         Report(0, "/home/lab/Downloads");
         await Until(() => page.PathBox.Text == "/home/lab/Downloads", "follows the active shell automatically");

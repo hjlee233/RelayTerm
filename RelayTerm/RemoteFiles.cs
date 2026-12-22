@@ -47,7 +47,7 @@ internal static class RemoteFiles
         !string.IsNullOrWhiteSpace(name) && name is not ("." or "..") && !name.Contains('/') && !name.Contains('\\')
         && !name.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029' || char.GetUnicodeCategory(c) == UnicodeCategory.Format);
 
-    private static bool LocalName(string name)
+    internal static bool LocalName(string name)
     {
         if (!SafeSegment(name) || name.Length > 255 || name.EndsWith('.') || name.EndsWith(' ') ||
             name.IndexOfAny(InvalidChars) >= 0) return false;
@@ -122,7 +122,7 @@ internal static class RemoteFiles
                 }
                 if (fresh.Length != item.Size || fresh.LastWriteTimeUtc != item.ModifiedUtc || item.Size < 0)
                     throw new IOException($"파일이 변경되었습니다. 목록을 새로 고치세요.\n{item.Path}");
-                await CopyFile(client, item, parent, names, buffer, n => { bytes += n; Report(); }, token);
+                await CopyFile(client, item, fresh, parent, names, buffer, n => { bytes += n; Report(); }, token);
                 files++;
             }
         }
@@ -172,37 +172,20 @@ internal static class RemoteFiles
         throw new IOException($"저장할 수 있는 새 이름을 찾지 못했습니다.\n{name}");
     }
 
-    private static async Task CopyFile(SftpClient client, RemoteEntry item, string parent, HashSet<string> names,
+    private static async Task CopyFile(SftpClient client, RemoteEntry item, ISftpFile fresh, string parent, HashSet<string> names,
         byte[] buffer, Action<int> report, CancellationToken token)
     {
         string temp = Path.Combine(parent, $".relayterm-{Guid.NewGuid():N}.part");
         bool ownsTemp = false;
         try
         {
-            await using (var input = await client.OpenAsync(item.Path, FileMode.Open, FileAccess.Read, token))
+            UploadPlan.CheckLocal(parent);
+            await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                buffer.Length, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                UploadPlan.CheckLocal(parent);
-                await using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    buffer.Length, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 ownsTemp = true;
-                long remaining = item.Size;
-                while (remaining > 0)
-                {
-                    int count = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), token);
-                    if (count == 0) throw new EndOfStreamException($"다운로드 중 파일이 짧아졌습니다.\n{item.Path}");
-                    await output.WriteAsync(buffer.AsMemory(0, count), token);
-                    remaining -= count;
-                    report(count);
-                }
-                if (await input.ReadAsync(buffer.AsMemory(0, 1), token) != 0)
-                    throw new IOException($"다운로드 중 파일 크기가 변경되었습니다.\n{item.Path}");
-                await output.FlushAsync(token);
+                await WriteContentAsync(client, item, output, buffer, report, token, fresh);
             }
-            var after = await client.GetAsync(item.Path, token);
-            if (!Direct(after, item.Path) || !after.IsRegularFile || after.Length != item.Size ||
-                after.LastWriteTimeUtc != item.ModifiedUtc)
-                throw new IOException($"다운로드 중 파일이 변경되었습니다.\n{item.Path}");
-            token.ThrowIfCancellationRequested();
             Commit(temp, parent, item.Name, names, false);
             ownsTemp = false;
         }
@@ -214,5 +197,34 @@ internal static class RemoteFiles
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
+    }
+
+    internal static async Task WriteContentAsync(SftpClient client, RemoteEntry item, Stream output,
+        byte[] buffer, Action<int> report, CancellationToken token, ISftpFile? current = null)
+    {
+        current ??= await client.GetAsync(item.Path, token);
+        if (item.IsLink || item.IsDirectory || !Direct(current, item.Path) || !current.IsRegularFile ||
+            current.Length != item.Size || current.LastWriteTimeUtc != item.ModifiedUtc || item.Size < 0)
+            throw new IOException($"파일이 변경되었습니다. 목록을 새로 고치세요.\n{item.Path}");
+        await using (var input = await client.OpenAsync(item.Path, FileMode.Open, FileAccess.Read, token))
+        {
+            long remaining = item.Size;
+            while (remaining > 0)
+            {
+                int count = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length)), token);
+                if (count == 0) throw new EndOfStreamException($"다운로드 중 파일이 짧아졌습니다.\n{item.Path}");
+                await output.WriteAsync(buffer.AsMemory(0, count), token);
+                remaining -= count;
+                report(count);
+            }
+            if (await input.ReadAsync(buffer.AsMemory(0, 1), token) != 0)
+                throw new IOException($"다운로드 중 파일 크기가 변경되었습니다.\n{item.Path}");
+            await output.FlushAsync(token);
+        }
+        var after = await client.GetAsync(item.Path, token);
+        if (!Direct(after, item.Path) || !after.IsRegularFile || after.Length != item.Size ||
+            after.LastWriteTimeUtc != item.ModifiedUtc)
+            throw new IOException($"다운로드 중 파일이 변경되었습니다.\n{item.Path}");
+        token.ThrowIfCancellationRequested();
     }
 }
