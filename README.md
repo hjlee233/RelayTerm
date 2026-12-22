@@ -2,7 +2,7 @@
 
 Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 WPF 터미널입니다. 세션을 폴더로 정리하고 최대 네 개의 터미널을 나란히 보면서 선택한 범위에 명령을 보낼 수 있습니다.
 
-[0.4.1 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.4.1/RelayTerm-Portable-0.4.1-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.4.1) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
+[0.4.4 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.4.4/RelayTerm-Portable-0.4.4-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.4.4) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
 
 ![RelayTerm 사이버펑크 테마와 가상 세션 예시](docs/Cyberpunk.png)
 
