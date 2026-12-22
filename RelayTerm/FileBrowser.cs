@@ -10,6 +10,8 @@ internal interface IBrowserFiles : IDisposable
 {
     Task CreateAsync(string directory, string name, CancellationToken token);
     Task RenameAsync(string directory, RemoteEntry item, string name, CancellationToken token);
+    Task<(int Moved, int Skipped)> MoveAsync(string directory, IReadOnlyList<RemoteEntry> selection,
+        string destination, Func<string, OverwriteChoice> conflict, IProgress<int> progress, CancellationToken token);
     Task DeleteAsync(string directory, IReadOnlyList<RemoteEntry> selection, IProgress<int> progress, CancellationToken token);
     Task<IReadOnlyList<RemoteEntry>> ChildrenAsync(string path, CancellationToken token);
     Task WriteAsync(RemoteEntry entry, Stream output, Action<int> report, CancellationToken token);
@@ -57,6 +59,10 @@ internal sealed class BrowserFiles : IBrowserFiles
 
     public Task RenameAsync(string directory, RemoteEntry item, string name, CancellationToken token) =>
         RemoteEdits.RenameAsync(ListedClient, directory, item, name, token);
+
+    public Task<(int Moved, int Skipped)> MoveAsync(string directory, IReadOnlyList<RemoteEntry> selection,
+        string destination, Func<string, OverwriteChoice> conflict, IProgress<int> progress, CancellationToken token) =>
+        RemoteEdits.MoveAsync(ListedClient, directory, selection, destination, conflict, progress, token);
 
     public Task DeleteAsync(string directory, IReadOnlyList<RemoteEntry> selection, IProgress<int> progress, CancellationToken token) =>
         RemoteEdits.DeleteAsync(ListedClient, directory, selection, progress, token);

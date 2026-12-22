@@ -18,17 +18,17 @@ public partial class MainWindow
     private static string? SessionPath(TreeViewItem? row) =>
         row?.Tag is Profile p ? System.IO.Path.Combine(p.Folder, p.Name) : null;
 
-    private static ScrollViewer? TreeScroll(DependencyObject root)
+    internal static ScrollViewer? FindScrollViewer(DependencyObject root)
     {
         if (root is ScrollViewer viewer) return viewer;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            if (TreeScroll(VisualTreeHelper.GetChild(root, i)) is { } scroll) return scroll;
+            if (FindScrollViewer(VisualTreeHelper.GetChild(root, i)) is { } scroll) return scroll;
         return null;
     }
 
     private SearchSnapshot CaptureTree(HashSet<string> collapsed)
     {
-        var scroll = TreeScroll(Sessions);
+        var scroll = FindScrollViewer(Sessions);
         return new(collapsed, Selected as string,
             picked.Select(row => SessionPath(row)!).ToHashSet(StringComparer.OrdinalIgnoreCase),
             SessionPath(Sessions.SelectedItem as TreeViewItem), SessionPath(anchor),
@@ -54,7 +54,7 @@ public partial class MainWindow
                 SetSelection(rows, current, false);
             }
         }
-        if (TreeScroll(Sessions) is { } scroll)
+        if (FindScrollViewer(Sessions) is { } scroll)
         {
             scroll.ScrollToHorizontalOffset(snapshot.Offset.X);
             scroll.ScrollToVerticalOffset(snapshot.Offset.Y);

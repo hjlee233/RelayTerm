@@ -43,7 +43,7 @@ internal partial class SftpBrowserPane
                 {
                     SftpConflict.Replace => OverwriteChoice.Replace,
                     SftpConflict.Skip => OverwriteChoice.Skip,
-                    _ => Dispatcher.Invoke(() => ConfirmUpload(path))
+                    _ => Dispatcher.Invoke(() => ConfirmOverwrite(path))
                 };
                 if (choice == OverwriteChoice.Skip)
                 {
@@ -77,11 +77,11 @@ internal partial class SftpBrowserPane
         TransferStateChanged?.Invoke(this, result);
     }
 
-    private OverwriteChoice ConfirmUpload(string path)
+    private OverwriteChoice ConfirmOverwrite(string path)
     {
         if (disposed || operation?.IsCancellationRequested != false) return OverwriteChoice.Cancel;
-        var answer = MessageBox.Show(DialogOwner, $"{TabLabel.Text}   {Profile.Host}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
-            "덮어쓰기 확인", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No);
+        var answer = MessageBox.Show(DialogOwner, $"{TabLabel.Text}   {listedUser}@{Profile.Host}:{Profile.Port}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
+            Editing ? "이동 중 덮어쓰기 확인" : "덮어쓰기 확인", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No);
         return answer switch { MessageBoxResult.Yes => OverwriteChoice.Replace,
             MessageBoxResult.No => OverwriteChoice.Skip, _ => OverwriteChoice.Cancel };
     }
@@ -123,9 +123,7 @@ internal partial class SftpBrowserPane
                 Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
             e.Handled = true;
             ClearDragStart();
-            if (!shown || disposed || !CanDownload || ExplorerDrag.Active) return;
-            var selection = Files.SelectedItems.Cast<Row>().Select(r => r.Entry).ToArray();
-            DragToExplorer(selection);
+            _ = DragSelection(drag => drag.Run());
         };
     }
 
@@ -138,36 +136,75 @@ internal partial class SftpBrowserPane
         if (pending != null) Dispatcher.InvokeAsync(RunNext, DispatcherPriority.Background);
     }
 
-    private void DragToExplorer(RemoteEntry[] selected)
+    internal async Task DragSelection(Func<ExplorerDrag, bool> run)
     {
+        if (!shown || disposed || !CanDownload || ExplorerDrag.Active || directory is not { } source) return;
+        var selected = Files.SelectedItems.Cast<Row>().Select(r => r.Entry).ToArray();
         using var stop = operation = new CancellationTokenSource();
         Downloading = true;
         Count.Text = $"{selected.Length}개 선택";
-        Message("Windows 탐색기에 놓아 다운로드");
-        UpdateActions();
-        TransferStateChanged?.Invoke(this, Info.Text);
+        Message("폴더·↑로 이동  /  PC로 다운로드");
         string outcome;
         bool error = false;
         try
         {
             var progress = new Progress<DownloadProgress>(p =>
             {
-                if (disposed || operation != stop || stop.IsCancellationRequested) return;
+                if (disposed || !Downloading || operation != stop || stop.IsCancellationRequested) return;
                 Count.Text = FormatSize(p.Bytes);
                 Message($"↓ {p.Name}");
             });
-            using var drag = new ExplorerDrag(files, selected, progress, stop.Token);
-            bool copied = drag.Run();
-            outcome = copied ? $"탐색기에 전달 · 파일 {drag.FilesRead:N0}개" : "드래그 취소";
-            if (copied && drag.Skipped > 0) outcome += $" · 건너뜀 {drag.Skipped:N0}개";
+            using var drag = outbound = new ExplorerDrag(files, selected, progress, stop.Token);
+            UpdateActions();
+            TransferStateChanged?.Invoke(this, Info.Text);
+            bool accepted;
+            try { accepted = run(drag); }
+            finally { EndFileHover(); outbound = null; }
+            if (!accepted) outcome = "드래그 취소";
+            else if (drag.MoveDestination is { } destination)
+            {
+                if (disposed || !shown || directory != source || MayWrite?.Invoke() == false)
+                    throw new OperationCanceledException();
+                stop.Token.ThrowIfCancellationRequested();
+                Downloading = false;
+                Editing = true;
+                UpdateActions();
+                CurrentPath(source);
+                Count.Text = "이동 대상 확인 중…";
+                Message($"이동 → {destination}");
+                TransferStateChanged?.Invoke(this, Info.Text);
+                var moves = new Progress<int>(n =>
+                {
+                    if (!disposed && operation == stop && !stop.IsCancellationRequested)
+                        Count.Text = $"{n:N0}/{selected.Length:N0}개 이동";
+                });
+                var result = await Task.Run(() => files.MoveAsync(source, selected, destination,
+                    path => Dispatcher.Invoke(() => ConfirmOverwrite(path)), moves, stop.Token), stop.Token);
+                outcome = $"이동 완료 · {result.Moved:N0}개";
+                if (result.Skipped > 0) outcome += $" · 이름 중복으로 건너뜀 {result.Skipped:N0}개";
+                outcome += $" → {destination}";
+            }
+            else
+            {
+                outcome = $"탐색기에 전달 · 파일 {drag.FilesRead:N0}개";
+                if (drag.Skipped > 0) outcome += $" · 건너뜀 {drag.Skipped:N0}개";
+            }
         }
         catch (Exception ex)
         {
             error = true;
-            outcome = ex is OperationCanceledException || stop.IsCancellationRequested
-                ? "드래그 취소" : $"다운로드 실패 · {ex.Message}";
+            bool cancelled = ex is OperationCanceledException || stop.IsCancellationRequested;
+            if (!Editing) outcome = cancelled ? "드래그 취소" : $"다운로드 실패 · {ex.Message}";
+            else
+            {
+                outcome = cancelled ? "이동 취소" : ex is NotSupportedException
+                    ? "서버에서 파일 교체를 지원하지 않습니다." : $"이동 실패 · {ex.Message}";
+                outcome += " · 이미 이동한 항목은 유지됩니다.";
+            }
         }
-        Downloading = false;
+        if (Editing && !disposed && shown && (pending == null || pending.Path == source))
+            pending = new Request(source, false, Feedback: outcome, Error: error);
+        Downloading = Editing = false;
         Message(outcome, error);
         FinishOperation();
         TransferStateChanged?.Invoke(this, outcome);

@@ -13,6 +13,16 @@ internal static partial class TabTests
         internal readonly List<string> Rendered = [];
         internal readonly List<(string Path, string Name)> Edits = [];
         internal List<RemoteEntry> Editable;
+        internal readonly List<(string Source, string[] Items, string Destination)> Moves = [];
+        public Task<(int Moved, int Skipped)> MoveAsync(string directory, IReadOnlyList<RemoteEntry> selection,
+            string destination, Func<string, OverwriteChoice> conflict, IProgress<int> progress, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Moves.Add((directory, selection.Select(e => e.Name).ToArray(), destination));
+            foreach (var entry in selection) Editable.Remove(entry);
+            progress.Report(selection.Count);
+            return Task.FromResult((selection.Count, 0));
+        }
         public Task CreateAsync(string directory, string name, CancellationToken token)
         {
             Edits.Add((directory, name));
@@ -141,6 +151,7 @@ internal static partial class TabTests
         }
         ThemeManager.Apply(theme);
         await CheckBrowserEdits(page, test[0]);
+        await CheckBrowserMoves(page, test[0]);
         await CheckExplorerDrops(page, test[0]);
         Click(page.HomeButton);
         Report(0, "/home/lab/Downloads");

@@ -31,7 +31,7 @@
   <DockPanel Margin="8,3,5,2">
    <Button DockPanel.Dock="Right" x:Name="RefreshButton" ToolTip="새로 고침 (F5)" AutomationProperties.Name="새로 고침" Content="&#xE72C;" Style="{StaticResource Nav}" Click="RefreshClick"/>
    <Button DockPanel.Dock="Right" x:Name="HomeButton" ToolTip="SFTP 홈" AutomationProperties.Name="홈" Content="&#xE80F;" Style="{StaticResource Nav}" Click="HomeClick"/>
-   <Button DockPanel.Dock="Right" x:Name="UpButton" ToolTip="상위 폴더 (Alt+↑)" AutomationProperties.Name="상위 폴더" Content="&#xE74A;" Style="{StaticResource Nav}" Click="ParentClick"/>
+   <Button DockPanel.Dock="Right" x:Name="UpButton" ToolTip="상위 폴더 (Alt+↑) · 여기에 놓아 이동" AutomationProperties.Name="상위 폴더" Content="&#xE74A;" Style="{StaticResource Nav}" Click="ParentClick"/>
    <TextBlock x:Name="TabLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="3,0"/>
   </DockPanel>
   <Border Grid.Row="1" Style="{StaticResource Field}" Padding="6,0,1,0" Margin="8,0">
@@ -128,7 +128,7 @@
   <DockPanel Grid.Row="5" x:Name="DropHint" Background="{DynamicResource Selection}" Visibility="Collapsed">
    <TextBlock Text="&#xE898;" Style="{StaticResource Glyph}" Foreground="{DynamicResource SelectedInk}" Margin="10,0,8,0"/>
    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-    <TextBlock Text="이 폴더에 업로드" Foreground="{DynamicResource SelectedInk}" FontWeight="SemiBold" FontSize="12"/>
+    <TextBlock x:Name="DropAction" Text="이 폴더에 업로드" Foreground="{DynamicResource SelectedInk}" FontWeight="SemiBold" FontSize="12"/>
     <ScrollViewer x:Name="DropPathScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
      <TextBlock x:Name="DropPath" Foreground="{DynamicResource SelectedInk}" FontSize="12"/>
     </ScrollViewer>

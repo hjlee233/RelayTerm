@@ -23,6 +23,7 @@ internal static partial class Program
             UploadTree, UploadInvalidSelection, UploadDestinations, UploadConflicts, UploadRollback,
             DownloadTree, DownloadCollisions, DownloadNamesAndLinks, DownloadInterrupted,
             RemoteCreateRename, RemoteEditSafety, RemoteDeleteTree, RemoteDeletePreflight, RemoteDeleteInterrupted,
+            RemoteMoveTree, RemoteMoveSafety, RemoteMoveConflicts, RemoteMoveInterrupted,
             WheelScreenModes, WheelMouseReports, WheelPrecision, WheelControlStrings, WheelConPty,
             SearchOutput, SearchLimits, SearchMatches, InputSettingsBindings, InputSettingsPersistence, TabCycle, TabReject,
             RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters

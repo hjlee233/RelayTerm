@@ -37,6 +37,12 @@ internal sealed class ExplorerDrag(IBrowserFiles files, RemoteEntry[] selection,
     internal static bool Active { get; private set; }
     internal int Skipped { get; private set; }
     internal int FilesRead => spool.Count;
+    internal bool Released => released;
+    internal bool OverMoveTarget { get; set; }
+    internal string? MoveDestination { get; set; }
+    private readonly HashSet<string> selectedPaths = selection.Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
+    private readonly bool movable = selection.Length > 0 && selection.All(item => !item.IsLink);
+    internal bool CanMoveTo(string path) => movable && !selectedPaths.Contains(path);
 
     internal bool Run()
     {
@@ -60,7 +66,13 @@ internal sealed class ExplorerDrag(IBrowserFiles files, RemoteEntry[] selection,
         released = true;
         return Drop;
     }
-    public int GiveFeedback(uint effect) => DefaultCursors;
+    public int GiveFeedback(uint effect)
+    {
+        // The shell may only copy. Suppress its copy badge over an in-pane move target.
+        if (OverMoveTarget && effect != 0 && System.Windows.Input.Mouse.SetCursor(System.Windows.Input.Cursors.Arrow))
+            return 0;
+        return DefaultCursors;
+    }
 
     // The shell may ask for the tree on DragEnter. Only metadata is read here.
     private async Task DescribeAsync()

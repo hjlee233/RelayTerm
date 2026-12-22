@@ -81,6 +81,61 @@ internal static class RemoteEdits
         client.RenameFile(item.Path, target, isPosix: false);
     }
 
+    internal static async Task<(int Moved, int Skipped)> MoveAsync(SftpClient client, string directory,
+        IReadOnlyList<RemoteEntry> selection, string destination, Func<string, OverwriteChoice> conflict,
+        IProgress<int> progress, CancellationToken token)
+    {
+        if (selection.Count is 0 or > RemoteFiles.MaxEntries) throw new ArgumentException("이동할 항목을 확인하세요.");
+        await CheckDirectory(client, directory, token);
+        bool parent = directory != "/" && destination == directory[..Math.Max(1, directory.LastIndexOf('/'))];
+        string leaf = destination[(destination.LastIndexOf('/') + 1)..];
+        if (!parent && (!Editable(leaf) || destination != Child(directory, leaf)))
+            throw new ArgumentException("현재 목록의 하위 폴더 또는 상위 폴더로 이동하세요.");
+        await CheckDirectory(client, destination, token);
+
+        // Listing the destination also detects dangling links. Resolve all conflicts
+        // before the first rename so cancelling a prompt leaves the selection intact.
+        var existing = (await RemoteFiles.ListAsync(client, destination, token)).ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var plan = new List<(RemoteEntry Source, RemoteEntry? Replace)>();
+        foreach (var item in selection)
+        {
+            if (item.Path == destination || !seen.Add(item.Path))
+                throw new IOException("이동 대상이 중복되거나 선택 항목에 대상 폴더가 포함되어 있습니다.");
+            await CheckEntry(client, directory, item, token);
+            if (existing.TryGetValue(item.Name, out var target))
+            {
+                if (target.IsLink) throw new IOException($"대상에 같은 이름의 링크 또는 특수 파일이 있습니다.\n{target.Path}");
+                if (target.IsDirectory || item.IsDirectory) continue;
+                token.ThrowIfCancellationRequested();
+                switch (conflict(target.Path))
+                {
+                    case OverwriteChoice.Skip: continue;
+                    case OverwriteChoice.Replace: break;
+                    default: throw new OperationCanceledException(token);
+                }
+            }
+            plan.Add((item, target));
+        }
+
+        token.ThrowIfCancellationRequested();
+        int moved = 0;
+        foreach (var (source, replace) in plan)
+        {
+            await CheckEntry(client, directory, source, token);
+            var folder = await client.GetAsync(destination, token);
+            if (!folder.IsDirectory || !RemoteFiles.Direct(folder, destination))
+                throw new IOException($"이동할 폴더가 변경되었습니다.\n{destination}");
+            if (replace != null) await CheckEntry(client, destination, replace, token);
+            token.ThrowIfCancellationRequested();
+            // Standard rename refuses late collisions. Never emulate POSIX replace
+            // or a cross-filesystem move by deleting either original.
+            client.RenameFile(source.Path, Child(destination, source.Name), isPosix: replace != null);
+            progress.Report(++moved);
+        }
+        return (moved, selection.Count - moved);
+    }
+
     internal static async Task DeleteAsync(SftpClient client, string directory, IReadOnlyList<RemoteEntry> selection,
         IProgress<int> progress, CancellationToken token)
     {

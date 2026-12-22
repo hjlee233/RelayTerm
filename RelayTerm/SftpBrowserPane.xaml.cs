@@ -230,8 +230,9 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         bool idle = operation == null && !choosingTarget;
         PathBox.IsReadOnly = !idle;
         HomeButton.IsEnabled = GoButton.IsEnabled = RefreshButton.IsEnabled = SyncNow.IsEnabled = Follow.IsEnabled = idle;
-        UpButton.IsEnabled = idle && directory != null && directory != "/";
-        Files.IsEnabled = CanSelect;
+        // Keep the actual row and parent button hit-testable inside the OLE drag loop.
+        UpButton.IsEnabled = (idle || outbound != null) && directory != null && directory != "/";
+        Files.IsEnabled = CanSelect || outbound != null;
         Empty.Visibility = Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Busy.Visibility = operation != null ? Visibility.Visible : Visibility.Collapsed;
         Download.Visibility = Transferring ? Visibility.Collapsed : Visibility.Visible;
@@ -256,10 +257,11 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     private void RefreshClick(object sender, RoutedEventArgs e) => Navigate(directory ?? PathBox.Text, needsLogin);
     private void LoginClick(object sender, RoutedEventArgs e) => Navigate(PathBox.Text, true);
     private void HomeClick(object sender, RoutedEventArgs e) => Navigate("~", true);
+    private string? ParentPath => directory is { } path && path != "/"
+        ? path[..Math.Max(1, path.LastIndexOf('/'))] : null;
     private void ParentClick(object sender, RoutedEventArgs e)
     {
-        if (directory is { } path && path != "/")
-            Navigate(path[..Math.Max(1, path.LastIndexOf('/'))], true);
+        if (operation == null && ParentPath is { } parent) Navigate(parent, true);
     }
     private void GoClick(object sender, RoutedEventArgs e)
     {
