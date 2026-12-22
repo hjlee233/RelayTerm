@@ -27,6 +27,21 @@ function Invoke-ReleaseDotnet {
     }
 }
 
+# Build from the working files, including new source and assets that are not committed yet.
+function Copy-RelayTermPreviewSource([string] $Source, [string] $Destination) {
+    $paths = @('RelayTerm','RelayTerm.Tests','RelayTerm.UiTests','scripts','docs','LICENSE','README.md','AGENTS.md','.gitignore','.gitattributes')
+    $files = git -C $Source -c core.quotepath=false ls-files --cached --others --exclude-standard -- @paths
+    if ($LASTEXITCODE -ne 0 -or !$files) { throw '테스트본 작업 사본에 포함할 파일을 확인할 수 없습니다.' }
+    foreach ($file in $files) {
+        $path = Join-Path $Source $file
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $copy = [IO.Path]::GetFullPath((Join-Path $Destination $file))
+        if (!$copy.StartsWith("$Destination\", 'OrdinalIgnoreCase')) { throw "작업 사본 경로 오류. $file" }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy))
+        [IO.File]::Copy($path, $copy)
+    }
+}
+
 # Import only the pinned client and its notices. Never copy local session data into a release.
 function Add-RelayTermPortableAssets([string] $Source, [string] $Output) {
     if (!$Source) {
@@ -109,30 +124,76 @@ foreach ($dir in $dist, $build) {
         throw "배포 작업 폴더에 링크를 사용할 수 없습니다. $dir"
     }
 }
-$previous = @(if (Test-Path -LiteralPath $dist) { Get-RelayTermArtifacts $dist | Sort-Object Version -Descending })
-$blocked = @($previous | Where-Object Version -GE (ConvertTo-RelayTermVersion $version.ToString()))
+$target = ConvertTo-RelayTermVersion $version.ToString()
+if ($IncludeStandard) {
+    $previous = @(if (Test-Path -LiteralPath $dist) { Get-RelayTermArtifacts $dist })
+    $blocked = @($previous | Where-Object Version -GE $target)
+} else {
+    $dist = $build
+    $previous = @(Get-RelayTermPreviewArtifacts $build)
+    $blocked = @($previous | Where-Object { $_.IsPreview -and $_.Version -ge $target })
+    $previous = @($previous | Where-Object Version -LT $target)
+}
 if ($Preview) {
     Write-Host "예정 버전 $tag / 대상 $dist"
-    Write-Host "생성 예정  $portable-win-x64.zip"
-    if ($IncludeStandard) { Write-Host "생성 예정  RelayTerm-$tag-win-x64.zip" }
-    if ($blocked.Count) { Write-Host '같거나 더 높은 버전이 이미 있습니다. 배포 및 이동을 하지 않습니다.' }
-    else { foreach ($entry in $previous) { Write-Host "old로 이동 예정  $($entry.Item.Name)" } }
+    if ($blocked.Count) { Write-Host '같거나 더 높은 버전이 이미 있습니다. 배포 및 이동을 하지 않습니다.'; return }
+    if ($IncludeStandard) {
+        Write-Host "생성 예정  $portable-win-x64.zip"
+        Write-Host "생성 예정  RelayTerm-$tag-win-x64.zip"
+    } else { Write-Host "생성 예정  preview-$tag\$portable-win-x64.zip 및 실행 폴더" }
+    foreach ($entry in $previous) { Write-Host "old로 이동 예정  $($entry.Item.Name)" }
     return
 }
-if ($blocked.Count) { throw '같거나 더 높은 버전이 dist에 있습니다. RelayTerm.csproj의 Version을 확인하세요.' }
+if ($blocked.Count) { throw "같거나 더 높은 버전이 있습니다. RelayTerm.csproj의 Version을 확인하세요. $dist" }
 $stage = (New-Item -ItemType Directory -Path (Join-Path $build ("release-" + [guid]::NewGuid().ToString('N')))).FullName
-$portableOut = Join-Path $stage $portable
-Write-Host "RelayTerm $tag 배포 준비  $stage"
-$common = @('-c','Release','--no-restore','-r','win-x64','-p:UseSharedCompilation=false')
-Invoke-ReleaseDotnet restore $project -r win-x64 '-p:SelfContained=true' --locked-mode
-if ($IncludeStandard) {
-    $normalOut = Join-Path $stage "RelayTerm-$tag"
-    Invoke-ReleaseDotnet publish $project @common --self-contained false -o $normalOut
-    New-VerifiedReleaseZip $normalOut
-}
-Invoke-ReleaseDotnet publish $project @common --self-contained true '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableSingleFileAnalyzer=false' '-p:EnableCompressionInSingleFile=false' -o $portableOut
-Add-RelayTermPortableAssets $OpenSshZip $portableOut
-New-VerifiedReleaseZip $portableOut
+try {
+    if (!$IncludeStandard) {
+        $snapshot = Join-Path $stage 'source'
+        Copy-RelayTermPreviewSource $root $snapshot
+        $root = $snapshot
+        $project = Join-Path $root 'RelayTerm\RelayTerm.csproj'
+    }
+    $portableOut = Join-Path $stage $portable
+    Write-Host "RelayTerm $tag 배포 준비  $stage"
+    $common = @('-c','Release','--no-restore','-r','win-x64','-p:UseSharedCompilation=false')
+    Invoke-ReleaseDotnet restore $project -r win-x64 '-p:SelfContained=true' --locked-mode
+    if ($IncludeStandard) {
+        $normalOut = Join-Path $stage "RelayTerm-$tag"
+        Invoke-ReleaseDotnet publish $project @common --self-contained false -o $normalOut
+        New-VerifiedReleaseZip $normalOut
+    }
+    Invoke-ReleaseDotnet publish $project @common --self-contained true '-p:PublishSingleFile=true' '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableSingleFileAnalyzer=false' '-p:EnableCompressionInSingleFile=false' -o $portableOut
+    Add-RelayTermPortableAssets $OpenSshZip $portableOut
+    New-VerifiedReleaseZip $portableOut
 
-[void][IO.Directory]::CreateDirectory($dist)
-Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version -IncludeStandard:$IncludeStandard
+    if ($IncludeStandard) {
+        [void][IO.Directory]::CreateDirectory($dist)
+        Complete-RelayTermRelease -Dist $dist -Stage $stage -Version $version -IncludeStandard
+    } else {
+        $ready = (New-Item -ItemType Directory -Path (Join-Path $stage "preview-$tag")).FullName
+        $copy = Join-Path $ready "$portable-win-x64.zip"
+        Copy-Item -LiteralPath "$portableOut-win-x64.zip" -Destination $copy
+        $hash = (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash
+        if ($hash -ne (Get-FileHash -LiteralPath "$portableOut-win-x64.zip" -Algorithm SHA256).Hash) {
+            throw '테스트본 ZIP 복사본의 SHA-256이 일치하지 않습니다.'
+        }
+        [IO.Compression.ZipFile]::ExtractToDirectory($copy, $ready)
+        Complete-RelayTermRelease -Dist $build -Stage $stage -Version $version -TestBuild
+        Write-Host "테스트본  $build\preview-$tag\$portable-win-x64.zip"
+        Write-Host "SHA-256  $hash"
+    }
+} finally {
+    # Never remove a prior build, its archive or another invocation's workspace.
+    if (!$IncludeStandard) {
+        try {
+            $resolved = (Resolve-Path -LiteralPath $stage).Path
+            if ([IO.Path]::GetDirectoryName($resolved) -ne $build -or
+                [IO.Path]::GetFileName($resolved) -notmatch '^release-[0-9a-f]{32}$' -or
+                (Get-Item -LiteralPath $build -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+                throw "임시 작업 경로를 확인하세요. $resolved"
+            }
+            Assert-RelayTermTree $resolved
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+        } catch { Write-Warning "테스트본 임시 작업 폴더를 정리하지 못했습니다. $stage ($_)" }
+    }
+}

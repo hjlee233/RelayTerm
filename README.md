@@ -335,7 +335,7 @@ Windows x64에서 PowerShell 7.2 이상과 .NET 10 SDK를 사용합니다. **포
 
 ### 패키지 만들기
 
-- **테스트본**은 `develop`의 변경 사항과 새 리소스를 모두 포함한 별도 작업 사본에서 만드세요. 배포 스크립트는 실행한 프로젝트의 `dist`를 정리하므로 정식판이 있는 원본 작업 폴더에서 테스트본을 만들지 마세요. 커밋 전이라면 새 파일도 작업 사본에 반영됐는지 확인하세요.
+- **테스트본**을 만들려면 Git을 설치하고 `develop` 작업 폴더 루트에서 기본 명령을 실행하세요. 스크립트가 소스와 문서의 현재 변경 사항 및 Git에서 무시하지 않는 새 리소스를 임시 작업 사본에 복사해 빌드합니다. 기존 `dist/`와 `main`은 그대로 유지합니다.
 - **정식판**은 배포할 커밋의 프로젝트 루트에서 만드세요. 아래 명령으로 먼저 배포 계획을 확인하세요. `-Preview`는 파일을 생성하거나 이동하지 않습니다. 로컬 정식 배포 계획에는 `-IncludeStandard`도 붙이세요.
 
 ```powershell
@@ -350,6 +350,16 @@ pwsh -File .\scripts\Publish-RelayTerm.ps1 -Preview
 
 `Add-RelayTermPortableAssets`가 OpenSSH 원본 ZIP의 SHA-256을 확인하고 포터블 전용 파일을 추가합니다. `New-VerifiedReleaseZip`이 필수 파일과 ZIP 내부 파일별 해시를 검사합니다. 오프라인에서는 같은 버전의 공식 ZIP 경로를 `-OpenSshZip`으로 지정할 수 있습니다. `dotnet publish`만 실행하면 이 단계가 빠집니다. 테마팩과 부분 업데이트 ZIP은 전체 포터블 패키지와 구분해 배포하세요.
 
+### 테스트본 자동 보관
+
+기본 명령은 **`.build/` 최상위에 최신 테스트본만 남깁니다.** `-Preview`로 생성 대상과 이전 버전의 이동 목록을 먼저 확인할 수 있습니다.
+
+1. `.build/preview-<버전>/`에 같거나 더 높은 버전이 있으면 빌드와 이동을 중단합니다. 수정 시각 대신 버전 번호를 비교하므로 `0.5.10`이 `0.5.9`보다 최신입니다.
+2. 새 ZIP을 검증하고 복사본의 SHA-256을 대조한 뒤 임시 폴더에 압축을 풉니다. ZIP과 실행 폴더가 모두 준비되면 `.build/preview-<버전>/`에 함께 둡니다. 예를 들어 `.build/preview-0.5.4/`에는 `RelayTerm-Portable-0.5.4-win-x64.zip`과 `RelayTerm-Portable-0.5.4/`가 나란히 있습니다.
+3. `.build/` 바로 아래의 이전 `preview-<버전>/` 폴더를 통째로 `.build/old/`로 옮깁니다. 낮은 버전의 `package-<버전>-<8자리 16진수>/`, `smoke-<버전>-<8자리 16진수>/`, `github-<버전>-verify.zip`, `release-notes-<버전>.md`도 함께 옮깁니다. 캐시와 그 밖의 파일은 유지합니다.
+
+빌드나 검증이 실패하면 기존 테스트본을 그대로 둡니다. 보관할 이름이 겹치면 이번 보관분을 `.build/old/archive-<날짜>-<시각>-<식별자>/`에 따로 둡니다. 이동 도중 오류가 나면 완료된 이동을 역순으로 되돌립니다. 자동 복구 경고가 나오면 표시된 경로를 확인하세요.
+
 ### 포터블 전달 전 점검
 
 - [ ] ZIP을 직접 열어 최상위 폴더가 하나인지, 폴더명과 ZIP 이름, 실행 파일 버전이 일치하는지 확인합니다. 파일 수나 압축 크기만으로 판정하지 않습니다.
@@ -358,8 +368,7 @@ pwsh -File .\scripts\Publish-RelayTerm.ps1 -Preview
 - [ ] 루트의 `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.txt`, `DOTNET-LICENSE.txt`, `DOTNET-THIRD-PARTY-NOTICES.txt`와 기본 제공 `Themes/` 및 `docs/` 리소스를 확인합니다. 리소스를 추가할 때는 프로젝트의 게시 항목과 [배포 스크립트](scripts/Publish-RelayTerm.ps1)의 필수·허용 파일 목록을 함께 갱신하세요.
 - [ ] 기존 설정, 사용자 테마, 세션, 비밀번호, 개인 키, 로그가 들어가지 않았는지 확인합니다. 이전 실행 폴더를 재압축하지 않습니다.
 - [ ] 최종 ZIP을 새 폴더에 풀어 창이 응답하는지, 실행 파일 옆 `Config/RelayTerm.json`에 빈 세션 목록이 생성되는지, 정상 종료되는지 확인합니다. 검사용 사본은 배포 ZIP에 다시 넣지 않습니다.
-
-테스트본은 작업 사본의 `dist`에서 검증한 ZIP을 원래 저장소의 `.build/preview-<버전>/`에 복사하고 그곳에 압축을 풉니다. 원본과 복사본의 SHA-256을 비교합니다. 예를 들어 `.build/preview-0.5.3/` 아래에 `RelayTerm-Portable-0.5.3/`과 `RelayTerm-Portable-0.5.3-win-x64.zip`이 나란히 있어야 합니다.
+- [ ] 테스트본은 `.build/` 최상위에 최신 `preview-<버전>/`만 남고 이전 테스트본과 해당 버전의 부속 산출물이 `.build/old/`에 보존됐는지 확인합니다.
 
 정식 배포 후 `dist/`의 배포물은 최신 일반판·포터블판 실행 폴더 두 개와 ZIP 두 개입니다. 이전 버전 폴더와 ZIP은 스크립트가 `dist/old/`로 이동합니다. 보관본은 삭제하거나 덮어쓰지 않습니다. GitHub 릴리스에는 태그와 일치하는 `RelayTerm-Portable-<태그>-win-x64.zip`만 첨부합니다.
 

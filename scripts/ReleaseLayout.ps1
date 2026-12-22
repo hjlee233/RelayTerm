@@ -35,6 +35,25 @@ function Get-RelayTermArtifacts([string] $Dist) {
     }
 }
 
+# Only versioned outputs at the top of .build are managed. Never scan caches or old.
+function Get-RelayTermPreviewArtifacts([string] $Build) {
+    if (!(Test-Path -LiteralPath $Build)) { return }
+    foreach ($item in Get-ChildItem -LiteralPath $Build -Force) {
+        $number = '[0-9]+(?:\.[0-9]+){0,3}'
+        if ($item.PSIsContainer) {
+            if ($item.Name -notmatch "^preview-($number)$" -and
+                $item.Name -notmatch "^(?:package|smoke)-($number)-[0-9a-f]{8}$") { continue }
+        } elseif ($item.Name -notmatch "^github-($number)-verify\.zip$" -and
+                  $item.Name -notmatch "^release-notes-($number)\.md$") { continue }
+        $version = ConvertTo-RelayTermVersion $Matches[1]
+        [pscustomobject]@{
+            Item = $item
+            Version = $version
+            IsPreview = $item.Name -like 'preview-*'
+        }
+    }
+}
+
 function Assert-RelayTermTree([string] $Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
@@ -50,14 +69,21 @@ function Complete-RelayTermRelease {
         [Parameter(Mandatory)] [string] $Dist,
         [Parameter(Mandatory)] [string] $Stage,
         [Parameter(Mandatory)] [version] $Version,
-        [switch] $IncludeStandard
+        [switch] $IncludeStandard,
+        [switch] $TestBuild
     )
     $ErrorActionPreference = 'Stop'
     $dist = (Resolve-Path -LiteralPath $Dist).Path
     $stage = (Resolve-Path -LiteralPath $Stage).Path
     $root = Split-Path $PSScriptRoot -Parent
     $build = Join-Path $root '.build'
-    if (($dist -ne (Join-Path $root 'dist') -and !$dist.StartsWith("$build\", 'OrdinalIgnoreCase')) -or
+    if ($TestBuild) {
+        if ($IncludeStandard -or ($dist -ne $build -and !$dist.StartsWith("$build\", 'OrdinalIgnoreCase')) -or
+            [IO.Path]::GetFileName($dist) -ne '.build' -or [IO.Path]::GetDirectoryName($stage) -ne $dist -or
+            [IO.Path]::GetFileName($stage) -notmatch '^release-[0-9a-f]{32}$') {
+            throw '테스트본은 .build 안의 전용 임시 폴더에서만 게시할 수 있습니다.'
+        }
+    } elseif (($dist -ne (Join-Path $root 'dist') -and !$dist.StartsWith("$build\", 'OrdinalIgnoreCase')) -or
         !$stage.StartsWith("$build\", 'OrdinalIgnoreCase') -or $dist -eq $stage -or
         $stage.StartsWith("$dist\", 'OrdinalIgnoreCase') -or $dist.StartsWith("$stage\", 'OrdinalIgnoreCase')) {
         throw '프로젝트 배포 경로와 임시 작업 경로를 확인하세요.'
@@ -72,25 +98,41 @@ function Complete-RelayTermRelease {
         }
     }
     $tag = Get-RelayTermTag $Version
-    $existing = @(Get-RelayTermArtifacts $dist)
     $target = ConvertTo-RelayTermVersion $Version.ToString()
-    if ($existing | Where-Object Version -GE $target) { throw '같거나 더 높은 버전이 dist에 있습니다. 새 버전 번호를 확인하세요.' }
-    # The switch selects only new artifacts. Always archive older releases of both kinds.
-    $packages = @("RelayTerm-Portable-$tag")
-    if ($IncludeStandard) { $packages += "RelayTerm-$tag" }
-    $names = foreach ($base in $packages) {
-        if (!(Test-Path -LiteralPath (Join-Path $stage "$base\RelayTerm.exe") -PathType Leaf) -or
-            !(Test-Path -LiteralPath (Join-Path $stage "$base-win-x64.zip") -PathType Leaf)) {
-            throw "배포 폴더 또는 ZIP이 준비되지 않았습니다. $base"
+    if ($TestBuild) {
+        $existing = @(Get-RelayTermPreviewArtifacts $dist)
+        if ($existing | Where-Object { $_.IsPreview -and $_.Version -ge $target }) {
+            throw '같거나 더 높은 버전의 테스트본이 .build에 있습니다.'
         }
-        $base
-        "$base-win-x64.zip"
+        $existing = @($existing | Where-Object Version -LT $target)
+        $names = @("preview-$tag")
+        $ready = Join-Path $stage "preview-$tag"
+        $base = "RelayTerm-Portable-$tag"
+        foreach ($part in "$base\RelayTerm.exe", "$base\portable.flag", "$base-win-x64.zip") {
+            if (!(Test-Path -LiteralPath (Join-Path $ready $part) -PathType Leaf)) {
+                throw "테스트본 구성이 누락되었습니다. $part"
+            }
+        }
+    } else {
+        $existing = @(Get-RelayTermArtifacts $dist)
+        if ($existing | Where-Object Version -GE $target) { throw '같거나 더 높은 버전이 dist에 있습니다. 새 버전 번호를 확인하세요.' }
+        # Always archive older releases of both kinds.
+        $packages = @("RelayTerm-Portable-$tag")
+        if ($IncludeStandard) { $packages += "RelayTerm-$tag" }
+        $names = foreach ($base in $packages) {
+            if (!(Test-Path -LiteralPath (Join-Path $stage "$base\RelayTerm.exe") -PathType Leaf) -or
+                !(Test-Path -LiteralPath (Join-Path $stage "$base-win-x64.zip") -PathType Leaf)) {
+                throw "배포 폴더 또는 ZIP이 준비되지 않았습니다. $base"
+            }
+            $base
+            "$base-win-x64.zip"
+        }
     }
     $archive = Join-Path $dist 'old'
     if (Test-Path -LiteralPath $archive) {
         $old = Get-Item -LiteralPath $archive -Force
         if (!$old.PSIsContainer -or $old.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-            throw 'dist\old는 일반 폴더여야 합니다.'
+            throw "보관 경로는 일반 폴더여야 합니다. $archive"
         }
         if ($existing | Where-Object { Test-Path -LiteralPath (Join-Path $archive $_.Item.Name) }) {
             $archive = Join-Path $archive ("archive-{0:yyyyMMdd-HHmmss}-{1}" -f (Get-Date), [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -98,9 +140,9 @@ function Complete-RelayTermRelease {
     }
 
     # Plan every move before changing dist. A destination must be a direct child of its intended directory.
-    $plan = foreach ($name in $names) {
+    $plan = @(foreach ($name in $names) {
         [pscustomobject]@{ Source = Get-Item -LiteralPath (Join-Path $stage $name); Parent = $stage; Destination = $dist }
-    }
+    })
     foreach ($entry in $existing) {
         $plan += [pscustomobject]@{ Source = $entry.Item; Parent = $dist; Destination = $archive }
     }

@@ -123,3 +123,64 @@ foreach ($case in 'portable', 'archive', 'collision', 'extra-standard', 'missing
     }
     Write-Output "PASS $case"
 }
+
+foreach ($case in 'first','archive','collision','same','higher','missing-flag','missing-zip','invalid-old','locked') {
+    $build = Join-Path $testRoot "preview-$case/.build"
+    $stage = Join-Path $build ("release-" + [guid]::NewGuid().ToString('N'))
+    $ready = Join-Path $stage 'preview-0.5.10'
+    $old = Join-Path $build 'old'
+    New-TestRelease $ready '0.5.10' 'new' -PortableOnly -Incomplete:($case -eq 'missing-zip')
+    if ($case -ne 'missing-flag') {
+        Set-Content -LiteralPath "$ready/RelayTerm-Portable-0.5.10/portable.flag" -Value 'portable'
+    }
+    $keep = @('preview-notes','packages','smoke-0.5.10-abcdef12','release-layout-abc')
+    foreach ($name in $keep) { [void][IO.Directory]::CreateDirectory((Join-Path $build $name)) }
+    $related = @('package-0.5.9-abcd1234','smoke-0.5.8-01234567','github-0.5.9-verify.zip','release-notes-0.5.9.md')
+    if ($case -ne 'first') {
+        New-TestRelease "$build/preview-0.5.9" '0.5.9' 'previous' -PortableOnly
+        New-TestRelease "$build/preview-0.5.8" '0.5.8' 'older' -PortableOnly
+        foreach ($name in $related[0..1]) { [void][IO.Directory]::CreateDirectory((Join-Path $build $name)) }
+        foreach ($name in $related[2..3]) { Set-Content -LiteralPath (Join-Path $build $name) -Value 'previous' }
+    }
+    switch ($case) {
+        'same'        { New-TestRelease "$build/preview-0.5.10.0" '0.5.10' 'same' -PortableOnly }
+        'higher'      { New-TestRelease "$build/preview-0.6" '0.6' 'higher' -PortableOnly }
+        'collision'   { New-TestRelease "$old/preview-0.5.9" '0.5.9' 'archived' -PortableOnly }
+        'invalid-old' { Set-Content -LiteralPath $old -Value 'unrelated file' }
+        'locked'      { [void][IO.Directory]::CreateDirectory($old) }
+    }
+    $before = Get-TestSnapshot $build
+    $failure = $null
+    $lock = $null
+    if ($case -eq 'locked') {
+        $lock = [IO.File]::Open("$build/release-notes-0.5.9.md", 'Open', 'Read', 'None')
+    }
+    try { Complete-RelayTermRelease -Dist $build -Stage $stage -Version '0.5.10' -TestBuild }
+    catch { $failure = $_ }
+    finally { if ($lock) { $lock.Dispose() } }
+    if ($case -in 'first','archive','collision') {
+        if ($failure) { throw $failure }
+        Assert-TestRelease "$build/preview-0.5.10" '0.5.10' 'new' -PortableOnly
+        foreach ($name in $keep) {
+            if (!(Test-Path -LiteralPath (Join-Path $build $name))) { throw "Unexpected move of $name" }
+        }
+        if ($case -eq 'collision') {
+            Assert-TestRelease "$old/preview-0.5.9" '0.5.9' 'archived' -PortableOnly
+            $sets = @(Get-ChildItem -LiteralPath $old -Directory -Filter 'archive-*')
+            if ($sets.Count -ne 1) { throw 'Expected one separate preview archive' }
+            $old = $sets[0].FullName
+        }
+        if ($case -ne 'first') {
+            Assert-TestRelease "$old/preview-0.5.9" '0.5.9' 'previous' -PortableOnly
+            Assert-TestRelease "$old/preview-0.5.8" '0.5.8' 'older' -PortableOnly
+            foreach ($name in $related + @('preview-0.5.8','preview-0.5.9')) {
+                if ((Test-Path -LiteralPath "$build/$name") -or !(Test-Path -LiteralPath "$old/$name")) {
+                    throw "Failed to archive $name"
+                }
+            }
+        }
+    } elseif (!$failure -or $before -cne (Get-TestSnapshot $build)) {
+        throw "preview-$case should fail without changing .build"
+    }
+    Write-Output "PASS preview-$case"
+}
