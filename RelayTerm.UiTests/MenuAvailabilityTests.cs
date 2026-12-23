@@ -20,8 +20,10 @@ internal static partial class TabTests
             {
                 Check(dialog.VersionLabel.Text == $"버전 {AboutDialog.AppVersion}" &&
                       dialog.ModeLabel.Text == "포터블" && dialog.RuntimeLabel.Text.Contains("Windows x64") &&
-                      !string.IsNullOrWhiteSpace(dialog.CopyrightLabel.Text) && dialog.Icon == window.Icon,
-                    "About shows the running app's version, portable mode, runtime, copyright and theme icon");
+                      dialog.Icon == window.Icon,
+                    "About shows the running app's version, portable mode, runtime and theme icon");
+                Check(dialog.CopyrightLabel.Text == "Copyright © 2026 RelayTerm",
+                    "About credits the product without exposing the account name");
                 CaptureSettings((FrameworkElement)dialog.Content, "About");
             }
             finally { dialog.Close(); }

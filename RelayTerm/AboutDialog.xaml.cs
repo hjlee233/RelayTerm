@@ -20,7 +20,6 @@ internal partial class AboutDialog : Window
         VersionLabel.Text = $"버전 {AppVersion}";
         ModeLabel.Text = portable ? "포터블" : "일반";
         RuntimeLabel.Text = $"Windows {RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}  ·  {RuntimeInformation.FrameworkDescription}";
-        CopyrightLabel.Text = AppAssembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright;
     }
 
     private void Dismiss(object sender, RoutedEventArgs e) => Close();

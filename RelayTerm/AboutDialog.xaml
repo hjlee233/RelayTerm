@@ -29,7 +29,7 @@
    <DockPanel Margin="0,20,0,0">
     <Button DockPanel.Dock="Right" Content="확인" Style="{StaticResource Accent}" MinWidth="74"
             IsDefault="True" IsCancel="True" Click="Dismiss"/>
-    <TextBlock x:Name="CopyrightLabel" FontSize="12" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="CopyrightLabel" Text="Copyright © 2026 RelayTerm" FontSize="12" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"/>
    </DockPanel>
   </StackPanel>
  </Border>
