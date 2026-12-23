@@ -2,7 +2,7 @@
 
 Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 WPF 터미널입니다. 세션을 폴더로 정리하고 최대 네 개의 터미널을 나란히 보면서 선택한 범위에 명령을 보낼 수 있습니다.
 
-[0.7.3 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.7.3/RelayTerm-Portable-0.7.3-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.7.3) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
+[0.7.4 포터블 ZIP 다운로드](https://github.com/hjlee233/RelayTerm/releases/download/0.7.4/RelayTerm-Portable-0.7.4-win-x64.zip) · [릴리스 노트](https://github.com/hjlee233/RelayTerm/releases/tag/0.7.4) · [사용법](#바로-실행) · [개발 및 검증](#개발-및-검증) · [MITNC-1.0](LICENSE)
 
 ![RelayTerm 사이버펑크 테마와 가상 세션 예시](docs/Cyberpunk.png)
 
@@ -13,6 +13,10 @@ Windows x64에서 SSH2, PowerShell, CMD를 탭으로 관리하는 C# · .NET 10 
 3. **PowerShell**이나 **CMD**로 시작하거나 빠른 연결에 `user@host:port`를 입력하세요. 저장할 접속 대상은 **새 세션**에서 추가할 수 있습니다.
 
 **도움말 → RelayTerm 정보**에서 실행 중인 앱의 버전, 설정 모드, 실행 환경과 라이선스를 확인할 수 있습니다.
+
+앱을 실행하면 첫 화면이 표시된 뒤 GitHub의 최신 정식 릴리스와 현재 버전을 한 번 비교합니다. 새 버전의 Windows x64 포터블 ZIP이 있으면 오른쪽 위 세션 수 옆에 **업데이트 가능** 버튼이 나타납니다. 버튼을 누르면 버전과 릴리스 노트를 확인하고 **포터블 ZIP 다운로드**로 기본 브라우저에서 파일을 받을 수 있습니다. 자동으로 창을 열거나 파일을 받지 않습니다.
+
+시작할 때 연결에 실패해도 별도 알림을 띄우지 않습니다. **도움말 → 업데이트 확인**에서 언제든지 다시 조회할 수 있습니다. 업데이트 확인 시 세션 목록과 인증 정보는 전송하지 않습니다. ZIP은 새 폴더에 풀고, 기존 설정을 이어 쓰려면 앱을 종료한 뒤 첫 실행 전에 이전 `Config` 폴더를 복사하세요.
 
 새 설치에서는 빈 세션 목록으로 시작합니다. 다른 앱의 설정 디렉터리를 자동으로 탐색하지 않습니다. 기존 RelayTerm 설정이 있으면 그대로 사용합니다.
 

@@ -1,0 +1,30 @@
+<Window x:Class="RelayTerm.UpdateDialog" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="업데이트 확인" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ ResizeMode="NoResize" SizeToContent="Height" Width="434" UseLayoutRounding="True"
+ Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+ FontFamily="{DynamicResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Display"
+ Loaded="Check" Closed="StopCheck" PreviewKeyDown="HandleKey">
+ <Border Padding="20" Background="{DynamicResource Surface}">
+  <StackPanel>
+   <DockPanel>
+    <Image Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}" Width="38" Height="38" Margin="0,0,13,0"/>
+    <StackPanel>
+     <TextBlock x:Name="Status" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock x:Name="Versions" Foreground="{DynamicResource Mute}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+    </StackPanel>
+   </DockPanel>
+   <TextBlock x:Name="Details" Margin="0,16,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+   <DockPanel Margin="0,20,0,0" LastChildFill="False">
+    <Button x:Name="Notes" Content="릴리스 노트" Click="OpenNotes" Foreground="{DynamicResource Link}" Padding="3,6"
+            ToolTip="기본 브라우저에서 GitHub 릴리스 열기" Visibility="Collapsed"/>
+    <Button DockPanel.Dock="Right" Content="닫기" MinWidth="66" Click="Dismiss" BorderBrush="{DynamicResource Line}"/>
+    <Button DockPanel.Dock="Right" x:Name="Download" Content="포터블 ZIP 다운로드" Margin="0,0,8,0"
+            Style="{StaticResource Accent}" Click="OpenDownload" Visibility="Collapsed" ToolTip="기본 브라우저로 Windows x64 포터블 ZIP 다운로드"/>
+    <Button DockPanel.Dock="Right" x:Name="Retry" Content="다시 확인" Margin="0,0,8,0"
+            Style="{StaticResource Accent}" Click="Check" Visibility="Collapsed"/>
+   </DockPanel>
+  </StackPanel>
+ </Border>
+</Window>

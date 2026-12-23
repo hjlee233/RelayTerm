@@ -563,6 +563,7 @@ internal static partial class TabTests
         CheckThemeCatalog();
         Check(ThemeItem("Enterprise").IsChecked, "Enterprise is the default theme");
         CheckThemeIcon(window, "Enterprise");
+        await CheckStartupUpdates();
         CheckArchiveControls();
         CheckSftpEditors(store);
         await CheckThemeMenu();
@@ -722,6 +723,7 @@ internal static partial class TabTests
             {
                 if (window != null) return;
                 window = (MainWindow)sender;
+                window.FetchRelease = FetchStartupRelease;
                 window.ShowInTaskbar = false;
                 window.Left = -4000;
                 try { await Run(); }

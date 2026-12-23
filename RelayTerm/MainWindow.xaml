@@ -15,7 +15,7 @@
     <RowDefinition x:Name="CommandGap" Height="5"/><RowDefinition x:Name="CommandRow" Height="143" MinHeight="91"/>
     <RowDefinition Height="27"/>
   </Grid.RowDefinitions>
-  <Border Background="{DynamicResource TitleBar}" Padding="0,0,15,0">
+  <Border x:Name="AppHeader" Background="{DynamicResource TitleBar}" Padding="0,0,15,0">
    <DockPanel>
     <local:ThemeBorder Background="{DynamicResource Brand}" Cut="{DynamicResource Bevel}" Padding="13,0,16,0" Margin="0,0,12,0">
     <StackPanel Orientation="Horizontal">
@@ -24,6 +24,15 @@
     </StackPanel>
     </local:ThemeBorder>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <Button x:Name="UpdateBadge" Click="CheckForUpdates" Visibility="Collapsed" VerticalAlignment="Center"
+              Background="{DynamicResource Selection}" Foreground="{DynamicResource SelectedInk}"
+              Padding="8,3" Margin="0,0,14,0" FontSize="12" FontWeight="SemiBold"
+              AutomationProperties.Name="업데이트 가능" AutomationProperties.LiveSetting="Polite">
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE896;" Margin="0,0,5,0"/>
+        <TextBlock Text="업데이트 가능"/>
+       </StackPanel>
+      </Button>
       <Ellipse Fill="{DynamicResource Signal}" Width="7" Height="7" Margin="0,0,7,0"/>
       <TextBlock x:Name="Summary" FontSize="12" Foreground="{DynamicResource TitleInk}"/>
     </StackPanel>
@@ -88,6 +97,7 @@
      <MenuItem Header="도움말(_H)">
       <MenuItem Header="RelayTerm 사용법" Click="Help"/>
       <Separator/>
+      <MenuItem x:Name="UpdateMenu" Header="업데이트 확인" Click="CheckForUpdates"/>
       <MenuItem x:Name="AboutMenu" Click="ShowAbout"/>
      </MenuItem>
     </Menu>

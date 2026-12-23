@@ -43,6 +43,7 @@ internal static partial class TabTests
     private static async Task CheckMenuAvailability(Profile first, Profile second)
     {
         CheckAboutMenu();
+        await CheckUpdateMenu();
         bool Enabled(string id) => Find<MenuItem>(id).IsEnabled;
         bool OutputActions() => Enabled("KeyCopy") && Enabled("KeySearch") && Enabled("ClearScreenMenu");
         var tabActions = new[] { "KeyCloseTab", "DuplicateMenu", "ReconnectMenu", "KeyCopy", "KeyPaste",
