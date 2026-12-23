@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using RelayTerm;
@@ -135,6 +136,9 @@ internal static partial class TabTests
                 var thumb = ((Track)slider.Template.FindName("PART_Track", slider)).Thumb;
                 start = thumb.TranslatePoint(new Point(thumb.ActualWidth * .7, 0), slider).X / slider.ActualWidth;
             }
+            // Route the first synthetic press into the dialog even when the desktop
+            // pointer is elsewhere. The picker must still capture and release it itself.
+            if (!Mouse.Capture(dlg, CaptureMode.SubTree)) throw new Exception("Cannot route picker input");
             MouseMessage(down, start.Value, .5);
             string first = dlg.HexValue.Text;
             Check(target.IsMouseCaptureWithin, target.Name + " captures mouse on press");
@@ -145,7 +149,11 @@ internal static partial class TabTests
             MouseMessage(move, .45, .6);
             Check(first != second && second != dlg.HexValue.Text, target.Name + " tracks movement throughout drag");
         }
-        finally { MouseMessage(up, .45, .6); }
+        finally
+        {
+            MouseMessage(up, .45, .6);
+            if (dlg.IsMouseCaptured) dlg.ReleaseMouseCapture();
+        }
         Check(!target.IsMouseCaptureWithin, target.Name + " releases mouse");
         dlg.UndoColor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(dlg.HexValue.Text == before, target.Name + " one undo per drag");
