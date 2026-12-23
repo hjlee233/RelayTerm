@@ -79,11 +79,17 @@
      <MenuItem Header="창(_W)">
       <MenuItem Header="다음 탭" Click="NextTab" x:Name="KeyNextTab"/>
       <MenuItem Header="이전 탭" Click="PreviousTab" x:Name="KeyPreviousTab"/>
-      <Separator/><MenuItem Header="단일 화면" Click="LayoutClick" Tag="1"/>
-      <MenuItem Header="2분할" Click="LayoutClick" Tag="2"/>
-      <MenuItem Header="4분할" Click="LayoutClick" Tag="4"/>
+      <Separator/>
+      <MenuItem x:Name="SingleMode" Header="단일 화면" Click="LayoutClick" Tag="1"/>
+      <MenuItem x:Name="TwoMode" Header="2분할" Click="LayoutClick" Tag="2"/>
+      <MenuItem x:Name="ThreeMode" Header="3분할" Click="LayoutClick" Tag="3"/>
+      <MenuItem x:Name="FourMode" Header="4분할" Click="LayoutClick" Tag="4"/>
      </MenuItem>
-     <MenuItem Header="도움말(_H)"><MenuItem Header="RelayTerm 사용법" Click="Help"/></MenuItem>
+     <MenuItem Header="도움말(_H)">
+      <MenuItem Header="RelayTerm 사용법" Click="Help"/>
+      <Separator/>
+      <MenuItem x:Name="AboutMenu" Click="ShowAbout"/>
+     </MenuItem>
     </Menu>
    </DockPanel>
   </Border>
@@ -99,9 +105,16 @@
       <Border BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Margin="10,4"/>
       <Border Background="{DynamicResource PaneHead}" CornerRadius="{DynamicResource Round}" Padding="2">
        <StackPanel Orientation="Horizontal">
-         <RadioButton x:Name="SingleMode" IsChecked="True" Content="단일" Click="LayoutClick" Tag="1"/>
-         <RadioButton x:Name="TwoMode" Content="2분할" Click="LayoutClick" Tag="2"/>
-         <RadioButton x:Name="FourMode" Content="4분할" Click="LayoutClick" Tag="4"/>
+         <Button x:Name="SplitButton" Click="ShowSplitMenu" Padding="9,5"
+                 Background="{DynamicResource Selection}" BorderBrush="{DynamicResource Teal}" Foreground="{DynamicResource SelectedInk}">
+          <StackPanel Orientation="Horizontal">
+           <Decorator x:Name="SplitIcon"/>
+           <TextBlock Style="{StaticResource Glyph}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0"/>
+          </StackPanel>
+         </Button>
+         <Button x:Name="PresetButton" Content="배치" Padding="12,5" Click="ShowPresetMenu" ToolTip="분할 모양 선택 및 탭 순서로 정렬"/>
+         <Button x:Name="EditLayoutButton" Content="편집" Padding="12,5" Click="EditLayout" IsEnabled="False"
+                 ToolTipService.ShowOnDisabled="True" ToolTip="두 개 이상 표시된 세션의 위치와 분할 비율 편집"/>
        </StackPanel>
       </Border>
       <Button Style="{StaticResource Small}" FontSize="17" Content="&#xE74B;" Margin="8,0,0,0" Click="ToggleCommands" ToolTip="명령 창 열기 / 닫기"/>

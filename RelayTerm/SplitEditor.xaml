@@ -1,0 +1,27 @@
+<Window x:Class="RelayTerm.SplitEditor" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="분할 화면 편집" Width="562" SizeToContent="Height" ResizeMode="NoResize"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
+        Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+        FontFamily="{DynamicResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Display">
+ <Border Padding="20" Background="{DynamicResource Surface}">
+ <StackPanel>
+  <TextBlock FontWeight="SemiBold" Text="세션을 원하는 칸에 끌어 놓거나 세션과 칸을 차례로 누르세요." TextWrapping="Wrap"/>
+  <TextBlock Text="경계선을 끌면 칸의 크기를 조절할 수 있습니다." Foreground="{DynamicResource Mute}" Margin="0,4,0,12"/>
+  <StackPanel x:Name="HiddenSection" Visibility="Collapsed" Margin="0,0,0,10">
+   <TextBlock x:Name="HiddenLabel" FontWeight="SemiBold" Margin="0,0,0,5"/>
+   <ScrollViewer x:Name="HiddenScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                 PreviewMouseWheel="ScrollHidden" AutomationProperties.LabeledBy="{Binding ElementName=HiddenLabel}">
+    <StackPanel x:Name="HiddenTabs" Orientation="Horizontal"/>
+   </ScrollViewer>
+  </StackPanel>
+  <Grid x:Name="PreviewGrid" Height="280"/>
+  <DockPanel Margin="0,16,0,0" LastChildFill="False">
+   <Button Content="비율 초기화" Click="ResetSizes" BorderBrush="{DynamicResource Line}"/>
+   <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource Accent}" Content="적용" MinWidth="74" IsDefault="True" Click="Apply"/>
+   <Button DockPanel.Dock="Right" Content="취소" IsCancel="True" MinWidth="68" Margin="0,0,8,0"/>
+  </DockPanel>
+ </StackPanel>
+ </Border>
+</Window>

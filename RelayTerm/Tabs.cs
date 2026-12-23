@@ -34,7 +34,6 @@ public partial class MainWindow
 
     private readonly List<Tab> tabs = [];
     private readonly List<Tab> visible = [];
-    private int capacity = 1;
     private int serial;
     private Tab? active;
     private static string Description(Profile p) => p.Kind != ShellKind.Ssh ? $"로컬 {p.Name}" :
@@ -238,7 +237,7 @@ public partial class MainWindow
         t.Frame.Child = dock;
         t.Terminal.Activated += (_, _) =>
         {
-            if (active != t && visible.Contains(t)) Select(t, false);
+            if (!applyingPaneOrder && active != t && visible.Contains(t)) Select(t, false);
         };
         t.Terminal.StateChanged += (_, _) =>
         {
@@ -278,14 +277,15 @@ public partial class MainWindow
             visible.Remove(visible.Last(t => t != active));
         foreach (var t in tabs)
             if (visible.Count < capacity && !visible.Contains(t)) visible.Add(t);
-        int cols = visible.Count < 2 ? 1 : 2, rows = visible.Count <= 2 ? 1 : 2;
-        if (Screen.ColumnDefinitions.Count != cols || Screen.RowDefinitions.Count != rows)
+        if (visible.Count < 2) customOrder = false;
+        if (!customOrder) visible.Sort((a, b) => tabs.IndexOf(a).CompareTo(tabs.IndexOf(b)));
+        var layout = CurrentLayout;
+        if (layout != appliedLayout)
         {
-            Screen.ColumnDefinitions.Clear();
-            Screen.RowDefinitions.Clear();
-            for (int i = 0; i < cols; ++i) Screen.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < rows; ++i) Screen.RowDefinitions.Add(new RowDefinition());
+            layout.Configure(Screen);
+            appliedLayout = layout;
         }
+        EditLayoutButton.IsEnabled = visible.Count > 1;
         foreach (var t in tabs)
         {
             int index = visible.IndexOf(t);
@@ -293,9 +293,7 @@ public partial class MainWindow
             t.Frame.Visibility = index >= 0 ? Visibility.Visible :
                 t.Terminal.State == "시작 중" ? Visibility.Hidden : Visibility.Collapsed;
             if (index < 0) continue;
-            Grid.SetColumn(t.Frame, index % cols);
-            Grid.SetRow(t.Frame, index / cols);
-            Grid.SetColumnSpan(t.Frame, index == 2 && visible.Count == 3 ? 2 : 1);
+            layout.Cells[index].Place(t.Frame);
         }
         UpdateUi();
     }
@@ -345,26 +343,25 @@ public partial class MainWindow
                 selected ? "TabActiveSignal" : "Signal" :
                 t.Terminal.State is "시작 중" or "인증 중" ? "TerminalAccent" : "TerminalError");
             t.Header.ToolTip = $"{t.Name}\n{Description(t.Profile)}  ·  {t.Terminal.State}";
-            t.Frame.BorderBrush = t == hoverTarget ? accent : visible.Count > 1 ? (selected ? accent : ThemeBrush("TerminalLine")) : Brushes.Transparent;
-            string hint = t.Terminal.CanReconnect ? "   ·   Enter로 다시 연결" : "";
-            t.Caption.Text = $"{t.Name}   ·   {t.Terminal.State}{hint}";
-            t.Caption.ToolTip = t.Terminal.DisconnectReason;
-            t.Caption.Foreground = selected ? accent : ThemeBrush("TabInk");
-            t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
+            UpdatePaneDecoration(t);
         }
         UpdateTargets();
         RefreshTransferStatus();
         UpdateBrowser();
     }
 
-    private void LayoutClick(object sender, RoutedEventArgs e)
+    private void UpdatePaneDecoration(Tab t)
     {
-        capacity = int.Parse((string)((FrameworkElement)sender).Tag);
-        SingleMode.IsChecked = capacity == 1;
-        TwoMode.IsChecked = capacity == 2;
-        FourMode.IsChecked = capacity == 4;
-        ArrangePanes();
-        active?.Terminal.FocusTerminal();
+        var accent = ThemeBrush("TerminalAccent");
+        bool dropping = tabDrag?.Pane == t;
+        t.Frame.BorderBrush = dropping || t == hoverTarget || (visible.Count > 1 && active == t)
+            ? accent : visible.Count > 1 ? ThemeBrush("TerminalLine") : Brushes.Transparent;
+        string hint = t.Terminal.CanReconnect ? "   ·   Enter로 다시 연결" : "";
+        t.Caption.Text = dropping ? $"여기에 놓기  ·  {tabDrag!.Tab.Name}" : $"{t.Name}   ·   {t.Terminal.State}{hint}";
+        t.Caption.ToolTip = t.Terminal.DisconnectReason;
+        t.Caption.Background = dropping ? accent : null;
+        t.Caption.Foreground = dropping ? ThemeBrush("TerminalBackground") : active == t ? accent : ThemeBrush("TabInk");
+        t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
     }
 
     private void Cycle(int step)

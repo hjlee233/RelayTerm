@@ -70,7 +70,7 @@ internal static partial class TabTests
         // disconnected pane's SSH flag to exercise retry without a network login.
         Call("OpenGroup", (object)new[] { first, second });
         await CheckRunning(2);
-        Find<RadioButton>("TwoMode").RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
+        Find<MenuItem>("TwoMode").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         var before = TabOrder();
         var tab = before[0];
         var pane = (TerminalPane)tab.GetType().GetProperty("Terminal", Flags).GetValue(tab);

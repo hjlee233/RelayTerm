@@ -15,6 +15,7 @@ public partial class MainWindow
         public double Grip { get; } = grip;
         public bool Moving { get; set; }
         public int Destination { get; set; } = -1;
+        public Tab? Pane { get; set; }
     }
 
     private TabDrag? tabDrag;
@@ -80,19 +81,34 @@ public partial class MainWindow
         var header = drag.Tab.Header;
         if (!drag.Moving)
         {
-            if (Math.Abs(point.X - drag.Down.X) < SystemParameters.MinimumHorizontalDragDistance) return;
+            if (Math.Abs(point.X - drag.Down.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                (visible.Count < 2 || point.Y < TabScroll.ActualHeight ||
+                 Math.Abs(point.Y - drag.Down.Y) < SystemParameters.MinimumVerticalDragDistance)) return;
             drag.Moving = true;
             header.Opacity = 0.85;
             Panel.SetZIndex(header, 1);
             ToolTipService.SetIsEnabled(header, false);
             tabPan.Tick += PanTabs;
         }
-        if (point.Y < -16 || point.Y > TabScroll.ActualHeight + 16)
+        // Native terminal HWNDs cover the WPF surface. Use captured coordinates against
+        // the actual frame bounds so the whole pane accepts a tab without an OLE file drop.
+        var target = visible.Count > 1 && point.Y >= TabScroll.ActualHeight
+            ? visible.FirstOrDefault(t => t != drag.Tab && t.Frame.IsVisible &&
+                new Rect(t.Frame.RenderSize).Contains(TabScroll.TranslatePoint(point, t.Frame)))
+            : null;
+        if (target != drag.Pane)
         {
+            var previous = drag.Pane;
+            drag.Pane = target;
+            if (previous != null) UpdatePaneDecoration(previous);
+            if (target != null) UpdatePaneDecoration(target);
+        }
+        if (point.Y < -16 || point.Y >= TabScroll.ActualHeight)
+        {
+            if (drag.Destination >= 0) ClearTabOffsets();
             drag.Destination = -1;
-            header.Cursor = Cursors.No;
+            header.Cursor = target == null ? Cursors.No : Cursors.SizeAll;
             tabPan.Stop();
-            ClearTabOffsets();
             return;
         }
         header.Cursor = Cursors.SizeWE;
@@ -127,6 +143,7 @@ public partial class MainWindow
     {
         if (tabDrag is not { } drag) return;
         tabDrag = null;
+        if (drag.Pane != null) UpdatePaneDecoration(drag.Pane);
         var header = drag.Tab.Header;
         if (drag.Moving)
         {
@@ -153,14 +170,25 @@ public partial class MainWindow
             if (point.Y >= 0 && point.Y <= TabScroll.ActualHeight) Select(drag.Tab);
             return;
         }
+        if (drag.Pane != null)
+        {
+            var order = visible.ToArray();
+            int target = visible.IndexOf(drag.Pane);
+            if (target < 0 || order.Length < 2) return;
+            int source = visible.IndexOf(drag.Tab);
+            if (source >= 0) order[source] = drag.Pane;
+            order[target] = drag.Tab;
+            ApplyPaneOrder(order);
+            return;
+        }
         int to = drag.Destination;
         if (to < 0 || to == from) return;
-        // Leave the native terminal windows, focus and split-pane assignments intact.
+        // Keep the live terminal instances and focus while updating automatic pane order.
         tabs.RemoveAt(from);
         tabs.Insert(to, drag.Tab);
         Strip.Children.RemoveAt(from);
         Strip.Children.Insert(to, drag.Tab.Header);
-        UpdateUi();
+        ArrangePanes();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             if (tabDrag == null && tabs.Contains(drag.Tab)) drag.Tab.Header.BringIntoView();

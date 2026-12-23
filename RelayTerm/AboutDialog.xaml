@@ -1,0 +1,36 @@
+<Window x:Class="RelayTerm.AboutDialog" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="RelayTerm 정보" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ ResizeMode="NoResize" SizeToContent="Height" Width="400" UseLayoutRounding="True"
+ Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+ FontFamily="{DynamicResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Display">
+ <Border Padding="22,20" Background="{DynamicResource Surface}">
+  <StackPanel>
+   <DockPanel>
+    <Image Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"
+           Width="46" Height="46" Margin="0,0,14,0"/>
+    <StackPanel>
+     <TextBlock Text="RelayTerm" FontSize="21" FontWeight="Bold"/>
+     <TextBlock x:Name="VersionLabel" Foreground="{DynamicResource Link}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    </StackPanel>
+   </DockPanel>
+   <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock Text="설정 모드" Foreground="{DynamicResource Mute}" Margin="0,0,24,0"/>
+    <TextBlock Grid.Column="1" x:Name="ModeLabel"/>
+    <TextBlock Grid.Row="1" Text="실행 환경" Foreground="{DynamicResource Mute}" Margin="0,8,0,8"/>
+    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RuntimeLabel" TextWrapping="Wrap"/>
+    <TextBlock Grid.Row="2" Text="라이선스" Foreground="{DynamicResource Mute}"/>
+    <TextBlock Grid.Row="2" Grid.Column="1" Text="MITNC-1.0"/>
+   </Grid>
+   <DockPanel Margin="0,20,0,0">
+    <Button DockPanel.Dock="Right" Content="확인" Style="{StaticResource Accent}" MinWidth="74"
+            IsDefault="True" IsCancel="True" Click="Dismiss"/>
+    <TextBlock x:Name="CopyrightLabel" FontSize="12" Foreground="{DynamicResource Mute}" TextWrapping="Wrap"/>
+   </DockPanel>
+  </StackPanel>
+ </Border>
+</Window>

@@ -101,7 +101,7 @@ internal static partial class TabTests
             {
                 lock (item.text) return item.text.ToString().Split("RETRY_ONCE").Length == 2;
             }), "manual failure retry delivers once per CMD, without repeating successful targets");
-            Find<RadioButton>("TwoMode").RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
+            Find<MenuItem>("TwoMode").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             visible.IsChecked = true;
             Check(visibleWarnings == 1 && allWarnings == 1 && visible.IsChecked == true,
                 "visible-session warning is independent and appears before the first send");
@@ -124,7 +124,7 @@ internal static partial class TabTests
                         .All(marker => text.Contains(marker) == item.pane.IsVisible);
                 }
             }), "visible-session commands reach both split panes and neither hidden CMD tab");
-            Find<RadioButton>("SingleMode").RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
+            Find<MenuItem>("SingleMode").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             visible.IsChecked = true;
             Check(allWarnings == 1 && visibleWarnings == 1 && confirmations == 0,
                 "scope and layout changes preserve both one-time warnings");

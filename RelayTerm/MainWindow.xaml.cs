@@ -19,6 +19,8 @@ public partial class MainWindow : Window
         themeCatalog = ReadThemes();
         ThemeManager.Apply(themeCatalog.Find(ThemeManager.Load(store.FilePath)));
         InitializeComponent();
+        AboutMenu.Header = $"RelayTerm 정보    v{AboutDialog.AppVersion}";
+        RefreshSplitButton();
         EnableSessionDrag();
         BuildThemeMenu();
         MarkTheme();
@@ -286,6 +288,9 @@ public partial class MainWindow : Window
     private void Alert(string message) => MessageBox.Show(this, message, "RelayTerm", MessageBoxButton.OK, MessageBoxImage.Information);
     private bool Confirm(string message) => MessageBox.Show(this, message, "RelayTerm", MessageBoxButton.YesNo,
         MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    private void ShowAbout(object sender, RoutedEventArgs e) =>
+        new AboutDialog(this, store.Portable).ShowDialog();
+
     private void Help(object sender, RoutedEventArgs e) =>
         Alert("왼쪽에서 새 세션 또는 새 폴더를 만드세요. 한 항목을 선택하고 F2로 편집·이동하거나 Delete로 삭제하세요.\n\n" +
             "보기 → 테마에서 기본 테마와 사용자 테마를 선택할 수 있습니다. 테마 폴더에 JSON을 추가한 후 테마 새로 고침을 누르세요.\n\n" +
@@ -295,7 +300,7 @@ public partial class MainWindow : Window
             "세션을 두 번 클릭하거나 빠른 연결에 user@host:port를 입력하세요.\n\n" +
             "왼쪽 SFTP 탭에서 터미널 경로를 따라가거나 폴더를 탐색하세요. 파일이나 폴더를 선택하고 ‘다운로드’를 눌러 PC에 저장할 수 있습니다.\n\n" +
             "폴더나 여러 세션을 선택하고 Enter를 누르면 각각 새 탭에서 연결합니다. 탭을 좌우로 끌어 순서를 바꾸거나 우클릭으로 다른 탭, 왼쪽·오른쪽 또는 모든 탭을 닫을 수 있습니다.\n\n" +
-            "2분할 또는 4분할을 선택하고 탭을 눌러 함께 볼 세션을 고르세요. 빈자리가 없으면 활성 칸이 바뀝니다.\n\n" +
+            "상단 분할 아이콘에서 단일 또는 2~4분할을 선택하세요. 탭을 원하는 칸으로 끌어 놓으면 바로 교체됩니다. 배치에서 모양을 고르고 편집에서 숨겨진 세션과 위치, 비율을 바꿀 수 있습니다.\n\n" +
             "끊어진 SSH 탭에서 Enter를 누르면 같은 자리에서 다시 연결합니다. 저장된 접속 대상이 바뀌면 연결할 주소를 선택하세요.\n\n" +
             "‘보이는 세션’과 ‘모든 세션’은 앱 실행 후 각각 처음 선택할 때 한 번만 경고합니다. 여러 줄 명령도 바로 전송합니다. ‘보이는 세션’은 전송 시 화면에 표시된 탭에, ‘모든 세션’은 숨겨진 탭과 로컬 셸까지 포함해 전송합니다.\n\n" +
             "로그인 미확인 탭은 전송 대상 버튼에서 제외할 수 있습니다. 비밀번호는 해당 터미널에 직접 입력하세요. 전송 실패 시 실패한 탭만 선택해 다시 보낼 수 있습니다.\n\n" +

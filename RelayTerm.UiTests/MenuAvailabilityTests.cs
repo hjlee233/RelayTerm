@@ -1,11 +1,46 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using RelayTerm;
 
 internal static partial class TabTests
 {
+    private static void CheckAboutMenu()
+    {
+        var item = Find<MenuItem>("AboutMenu");
+        var help = (MenuItem)item.Parent;
+        string version = typeof(MainWindow).Assembly.GetName().Version.ToString(3);
+        Check(help.Items.OfType<MenuItem>().Any(m => m.Header as string == "RelayTerm 사용법") &&
+              item.Header.ToString().Contains($"v{version}") && !item.Header.ToString().Contains('+'),
+            "Help keeps usage and shows the application version without a commit hash");
+        var inspect = window.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<AboutDialog>().Single();
+            try
+            {
+                Check(dialog.VersionLabel.Text == $"버전 {AboutDialog.AppVersion}" &&
+                      dialog.ModeLabel.Text == "포터블" && dialog.RuntimeLabel.Text.Contains("Windows x64") &&
+                      !string.IsNullOrWhiteSpace(dialog.CopyrightLabel.Text) && dialog.Icon == window.Icon,
+                    "About shows the running app's version, portable mode, runtime, copyright and theme icon");
+                CaptureSettings((FrameworkElement)dialog.Content, "About");
+            }
+            finally { dialog.Close(); }
+        }, DispatcherPriority.ApplicationIdle);
+        try
+        {
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (!inspect.Task.IsCompleted) throw new InvalidOperationException("Expected About dialog");
+            inspect.Task.GetAwaiter().GetResult();
+        }
+        finally { inspect.Abort(); }
+        var standard = new AboutDialog(window, false);
+        Check(standard.ModeLabel.Text == "일반", "About distinguishes standard configuration");
+        standard.Close();
+    }
+
     private static async Task CheckMenuAvailability(Profile first, Profile second)
     {
+        CheckAboutMenu();
         bool Enabled(string id) => Find<MenuItem>(id).IsEnabled;
         bool OutputActions() => Enabled("KeyCopy") && Enabled("KeySearch") && Enabled("ClearScreenMenu");
         var tabActions = new[] { "KeyCloseTab", "DuplicateMenu", "ReconnectMenu", "KeyCopy", "KeyPaste",

@@ -604,6 +604,7 @@ internal static partial class TabTests
         roots = Find<TreeView>("Sessions").Items.Cast<TreeViewItem>().ToArray();
         lab = roots[0];
         CheckTabOverflow();
+        CheckSplitControls();
         Drag(0, 3, cancel: true);
         Drag(0, 3);
         Drag(3, 0);
@@ -633,8 +634,8 @@ internal static partial class TabTests
         Check(multi.Visibility == Visibility.Visible && Find<Button>("ConnectSelection").IsEnabled, "multi connect action");
         multi.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await CheckRunning(3);
-        var four = Find<RadioButton>("FourMode");
-        four.RaiseEvent(new RoutedEventArgs(RadioButton.ClickEvent));
+        CheckSplitReplacement();
+        Find<MenuItem>("FourMode").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(Panes.Count(p => p.IsVisible) == 3, "split layout");
         await CheckTerminalWheel();
         await CheckTerminalPaste();
@@ -646,6 +647,7 @@ internal static partial class TabTests
         Call("OpenGroup", (object)new[] { profiles[2], profiles[3] });
         await CheckRunning(4);
         Drag(3, 1);
+        Check(PaneOrder().SequenceEqual(TabOrder()), "four-way layout follows tab drag in reading order");
         var splitHeaders = Headers;
         var splitPanes = Panes;
         var splitTabs = ((System.Collections.IEnumerable)Field(window, "tabs")).Cast<object>().ToArray();
