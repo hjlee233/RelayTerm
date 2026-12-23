@@ -107,7 +107,7 @@ internal sealed partial class SessionStore
     // A session and folder may share a name. Only folder keys end in a separator.
     // Missing or obsolete hints never hide entries in older or hand-edited files.
     private readonly Dictionary<string, int> treeOrder = new(Names);
-    private static string TreeKeyOf(object item) => item is Profile p ? Path.Combine(p.Folder, p.Name) : (string)item + @"\";
+    internal static string TreeKeyOf(object item) => item is Profile p ? Path.Combine(p.Folder, p.Name) : (string)item + @"\";
 
     private void SetTreeOrder(Document doc)
     {
@@ -189,8 +189,9 @@ internal sealed partial class SessionStore
         }
         ordered.InsertRange(index, items);
         var next = ordered.Select(item => moved.GetValueOrDefault(item, item)).ToArray();
+        var renamed = moved.ToDictionary(item => TreeKeyOf(item.Key), item => TreeKeyOf(item.Value), Names);
         Commit(next.OfType<string>().ToArray(), next.OfType<Profile>().ToArray(), order: next.Select(TreeKeyOf),
-            sort: nextSort);
+            sort: nextSort, rename: key => renamed.GetValueOrDefault(key, key));
         return moved;
     }
 }

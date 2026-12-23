@@ -29,6 +29,8 @@ public partial class MainWindow
         public TextBlock Label { get; } = new() { MaxWidth = 185, TextTrimming = TextTrimming.CharacterEllipsis };
         public TextBlock Caption { get; } = new() { Margin = new Thickness(7, 2, 7, 4), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         public Ellipse Dot { get; } = new() { Width = 7, Height = 7, Margin = new Thickness(13, 0, 8, 0) };
+        public Border Marker { get; } = new() { Width = 5, Height = 19, Margin = new Thickness(7,0,-5,0), CornerRadius = new CornerRadius(2) };
+        public Border PaneMarker { get; } = new() { Width = 5, Margin = new Thickness(2,3,0,5), CornerRadius = new CornerRadius(2) };
         public string Name => $"{Id}  {Profile.Name}";
     }
 
@@ -185,10 +187,12 @@ public partial class MainWindow
                 }
                 pane = new TerminalPane(cmd);
             }
-            return pending = new Tab(reuseId ?? ++serial, profile, pane)
+            pending = new Tab(reuseId ?? ++serial, profile, pane)
             {
                 StoredProfile = savedSession ? (remember && !profile.UsesIntegratedSsh ? profile : source) : null
             };
+            ApplyAppearance(pending);
+            return pending;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)
         {
@@ -206,7 +210,7 @@ public partial class MainWindow
         var close = t.Close;
         close.Style = (Style)FindResource("Small");
         close.Click += (_, _) => CloseTab(t);
-        t.Header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { t.Dot, t.Label, close } };
+        t.Header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { t.Marker, t.Dot, t.Label, close } };
         EnableTabDrag(t);
         EnableUploads(t);
         t.Terminal.InputOptions = inputOptions;
@@ -230,8 +234,9 @@ public partial class MainWindow
         t.Header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) CloseTab(t); };
         t.Header.ContextMenu = TabMenu(t);
         var dock = new DockPanel();
-        DockPanel.SetDock(t.Caption, Dock.Top);
-        dock.Children.Add(t.Caption);
+        var heading = new DockPanel { Children = { t.PaneMarker, t.Caption } };
+        DockPanel.SetDock(heading, Dock.Top);
+        dock.Children.Add(heading);
         dock.Children.Add(t.Terminal);
         t.Caption.MouseLeftButtonDown += (_, _) => Select(t);
         t.Frame.Child = dock;
@@ -319,7 +324,7 @@ public partial class MainWindow
         KeyPaste.IsEnabled = pane?.IsRunning == true;
         KeyZoomIn.IsEnabled = output && pane!.TerminalFontSize < 36;
         KeyZoomOut.IsEnabled = output && pane!.TerminalFontSize > 8;
-        KeyZoomReset.IsEnabled = output && pane!.TerminalFontSize != 12;
+        KeyZoomReset.IsEnabled = output && pane!.TerminalFontSize != pane.BaseFontSize;
         CycleShellMenu.IsEnabled = pane is { IsSsh: true, IsRunning: true, IsFullScreen: false };
         UploadMenu.IsEnabled = active != null && CanUpload(active);
     }
@@ -362,6 +367,7 @@ public partial class MainWindow
         t.Caption.Background = dropping ? accent : null;
         t.Caption.Foreground = dropping ? ThemeBrush("TerminalBackground") : active == t ? accent : ThemeBrush("TabInk");
         t.Caption.Visibility = Shown(visible.Count > 1 || t.Terminal.State is "종료" or "실행 실패");
+        t.PaneMarker.Visibility = Shown(t.PaneMarker.Background != null && t.Caption.Visibility == Visibility.Visible);
     }
 
     private void Cycle(int step)
@@ -429,7 +435,8 @@ public partial class MainWindow
             var layout = visible.Select(tab => tab == t ? next : tab).ToArray();
             var previous = active;
             next.ExcludeFromGroupSend = t.ExcludeFromGroupSend;
-            next.Terminal.Zoom(t.Terminal.TerminalFontSize - next.Terminal.TerminalFontSize);
+            int zoom = t.Terminal.TerminalFontSize - t.Terminal.BaseFontSize;
+            if (zoom != 0) next.Terminal.Zoom(zoom);
             tabs.RemoveAt(index);
             DetachTabs([t]);
             visible.AddRange(layout);

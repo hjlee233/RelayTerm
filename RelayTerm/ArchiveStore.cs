@@ -140,7 +140,7 @@ internal sealed partial class SessionStore
                 if (found && mode == ImportMode.Update) next[prior.Index] = p;
                 else next.Add(p);
             }
-            Commit(folders, next, backup: "archive", order: mode == ImportMode.Replace ? [] : null,
+            Commit(folders, next, backup: "archive", order: mode == ImportMode.Replace ? [] : null, replaceTree: mode == ImportMode.Replace,
                 sort: mode == ImportMode.Replace ? TreeSorting.Empty : null);
         }
         catch

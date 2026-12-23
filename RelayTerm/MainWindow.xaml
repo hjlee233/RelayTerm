@@ -65,12 +65,13 @@
       <MenuItem x:Name="KeyZoomOut" Header="글꼴 축소" Click="ZoomOut"/>
       <MenuItem x:Name="KeyZoomReset" Header="기본 글꼴 크기" Click="ZoomReset"/>
       <Separator/>
+      <MenuItem Header="터미널 꾸미기…" x:Name="AppearanceMenu" Click="Customize"/>
       <MenuItem Header="테마(_T)" x:Name="ThemeMenu"/>
      </MenuItem>
      <MenuItem Header="세션(_S)" SubmenuOpened="RefreshMenuActions">
       <MenuItem Header="새 세션…" Click="NewSession"/>
       <MenuItem Header="새 폴더…" Click="NewFolder"/>
-      <MenuItem Header="인증 및 SFTP 일괄 설정…" Click="EditBatch" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
+      <MenuItem Header="세션 일괄 설정…" Click="EditBatch" IsEnabled="{Binding IsEnabled, ElementName=BatchButton}"/>
       <MenuItem x:Name="EditSelectionMenu" Header="세션 설정…" Click="EditSelected" InputGestureText="F2" IsEnabled="{Binding IsEnabled, ElementName=EditItem}"/>
       <MenuItem Header="선택 항목 삭제…" Click="DeleteSelected" InputGestureText="Delete" IsEnabled="{Binding IsEnabled, ElementName=DeleteItem}"/>
       <Separator/>

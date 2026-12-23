@@ -588,6 +588,8 @@ internal static partial class TabTests
         lab.IsSelected = true;
         Menu(lab.ContextMenu, "모두 새 탭").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await CheckRunning(4);
+        await CheckAppearance();
+        CheckFolderAppearance((SessionStore)store);
         await CheckAllScope();
         Check(Panes.Count(p => p.IsVisible) == 1, "single layout");
         var dropTargets = Panes.Select(pane => Field(pane, "fileDrop")).ToArray();

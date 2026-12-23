@@ -26,8 +26,8 @@ internal static partial class TabTests
         menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
         var visible = menu.Items.Cast<Control>().Where(i => i.Visibility == Visibility.Visible).ToArray();
         string[] labels = multiple
-            ? ["각각 새 탭에서 연결", "일괄 설정…", "선택 항목 내보내기…"]
-            : ["새 탭에서 연결", "세션 설정…", null, "호스트 복사", "세션 내보내기…", null, "삭제…"];
+            ? ["각각 새 탭에서 연결", "일괄 설정…", "터미널 일괄 꾸미기…", "선택 항목 내보내기…"]
+            : ["새 탭에서 연결", "세션 설정…", "터미널 꾸미기…", null, "호스트 복사", "세션 내보내기…", null, "삭제…"];
         Check(visible.Length == labels.Length && visible.Zip(labels).All(pair => pair.Second == null
             ? pair.First is Separator
             : pair.First is MenuItem { IsEnabled: true, Header: string label } &&

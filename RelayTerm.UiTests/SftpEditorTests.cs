@@ -27,7 +27,7 @@ internal static partial class TabTests
                 var tabs = (TabControl)dialog.FindName("SettingsTabs");
                 var ssh = (TabItem)dialog.FindName("SshTab");
                 var choice = (TabItem)dialog.FindName("SftpTab");
-                Check(tabs.Items.Count == (multiple ? 2 : 3) && tabs.Items[0] == ssh && tabs.Items[1] == choice &&
+                Check(tabs.Items.Count == (multiple ? 3 : 4) && tabs.Items[^1] == dialog.FindName("AppearanceTab") && tabs.Items[0] == ssh && tabs.Items[1] == choice &&
                     ssh.IsSelected && tabs.SelectedItem == ssh, dialog.Title + " starts on the SSH settings tab");
                 choice.IsSelected = true;
                 if (multiple)

@@ -157,6 +157,16 @@
                   <TabItem x:Name="BookmarkTab" Header="북마크">
                     <local:BookmarkEditor x:Name="Bookmarks"/>
                   </TabItem>
+                  <TabItem x:Name="AppearanceTab" Header="꾸미기">
+                    <StackPanel>
+                      <TextBlock FontWeight="SemiBold" Text="터미널 외형"/>
+                      <TextBlock x:Name="AppearanceSummary" Margin="0,8,0,16" Foreground="{DynamicResource Mute}"
+                                 TextWrapping="Wrap" Text="상위 폴더의 설정을 따릅니다."/>
+                      <Button Content="터미널 꾸미기…" Click="EditAppearance" HorizontalAlignment="Left" Style="{StaticResource Accent}"/>
+                      <TextBlock Text="글꼴, 색상표, 커서와 강조색은 세션을 저장할 때 적용됩니다." TextWrapping="Wrap"
+                                 Margin="0,10,0,0" Foreground="{DynamicResource Mute}"/>
+                    </StackPanel>
+                  </TabItem>
                 </TabControl>
             </StackPanel>
         </ScrollViewer>

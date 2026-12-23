@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.8.0</Version>
+    <Version>0.9.2</Version>
     <Authors>hjlee233</Authors>
     <Copyright>Copyright (c) 2026 hjlee233</Copyright>
     <RepositoryUrl>https://github.com/hjlee233/RelayTerm</RepositoryUrl>

@@ -46,7 +46,7 @@ internal static partial class TabTests
             var before = PaneOrder();
             var previousActive = Field(window, "active");
             var frame = Frame(before[slot]);
-            var caption = ((DockPanel)frame.Child).Children.OfType<TextBlock>().Single();
+            var caption = (TextBlock)before[slot].GetType().GetProperty("Caption", Flags).GetValue(before[slot]);
             var start = Center(Headers[tab], scroll);
             var end = Center(frame, scroll);
             if (slot == 0 && tab == 1) end.X = start.X; // A straight downward drag must also start.

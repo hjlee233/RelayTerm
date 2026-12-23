@@ -203,6 +203,7 @@ public partial class MainWindow
         }
         if (!BatchAuthDialog.Edit(this, store, targets, scope)) return;
         FillTree(folder);
+        RefreshAppearance();
         Status.Text = $"세션 {targets.Count}개의 일괄 설정을 저장했습니다. SSH 인증은 다음 연결부터 적용됩니다.";
     }
 }

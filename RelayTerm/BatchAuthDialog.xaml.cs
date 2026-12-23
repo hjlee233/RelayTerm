@@ -14,6 +14,35 @@ internal partial class BatchAuthDialog : Window
     private readonly string? scope;
     private BatchAuth? reviewed;
     private int previousMode;
+    private AppearanceBook? appearance;
+
+    private void EditAppearance(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AppearanceDialog(this, appearance ?? store.Appearance, targets.Select(SessionStore.TreeKeyOf).ToArray(),
+            targets[0].Folder, $"세션 {targets.Length}개", null);
+        if (dialog.ShowDialog() != true) return;
+        var result = dialog.Result;
+        var before = store.Appearance;
+        var fields = new HashSet<string>();
+        foreach (var target in targets)
+        {
+            var key = SessionStore.TreeKeyOf(target);
+            var old = before.Get(key);
+            var next = result.Get(key);
+            if (old.Font != next.Font) fields.Add("글꼴");
+            if (old.Size != next.Size) fields.Add("기본 크기");
+            if (old.Cursor != next.Cursor) fields.Add("커서 모양");
+            if (old.Blink != next.Blink) fields.Add("커서 깜빡임");
+            if (old.Accent != next.Accent) fields.Add("강조색");
+            if (old.Scheme != next.Scheme || old.Custom != next.Custom) fields.Add("색상표");
+        }
+        if (before.Presets.Count != result.Presets.Count ||
+            result.Presets.Any(p => before.Presets.GetValueOrDefault(p.Key) != p.Value))
+            fields.Add("사용자 색상표 목록");
+        appearance = fields.Count == 0 ? null : result;
+        AppearanceSummary.Text = appearance == null ? "변경 안 함" : $"터미널 꾸미기  ·  {string.Join(", ", fields)}";
+        UpdateFields();
+    }
 
     internal static bool Edit(Window owner, SessionStore store, IReadOnlyList<Profile> targets, string? scope)
     {
@@ -78,7 +107,7 @@ internal partial class BatchAuthDialog : Window
             ? "별도 사용자 이름을 지정하려면 SFTP 인증에서 ‘별도 인증’을 선택하세요."
             : $"별도 인증을 사용하는 {separate}개 세션에만 사용자 이름 변경을 적용합니다.";
         Review.IsEnabled = AuthChoice.SelectedIndex > 0 || UserChoice.SelectedIndex > 0 ||
-            PasswordChoice.SelectedIndex > 0 || KeyChoice.SelectedIndex > 0 || FirstSftpChange != null;
+            PasswordChoice.SelectedIndex > 0 || KeyChoice.SelectedIndex > 0 || FirstSftpChange != null || appearance != null;
         Hint.Text = PasswordChoice.SelectedIndex == 1
             ? "모든 대상에 같은 비밀번호를 저장하고 비밀번호 인증으로 전환합니다. 각 세션에 사용자 이름이 필요합니다."
             : KeyChoice.SelectedIndex == 1
@@ -235,8 +264,9 @@ internal partial class BatchAuthDialog : Window
             Reject(UserChoice.SelectedIndex == 1 ? User : UserChoice, ex.Message);
             return;
         }
-        int changed = targets.Zip(preview).Count(pair => pair.First != pair.Second || password == BatchAction.Set);
-        if (changed == 0)
+        int changed = targets.Zip(preview).Count(pair => pair.First != pair.Second || password == BatchAction.Set ||
+            appearance != null && appearance.Get(SessionStore.TreeKeyOf(pair.First)) != store.Appearance.Get(SessionStore.TreeKeyOf(pair.First)));
+        if (changed == 0 && appearance == null)
         {
             Reject(FirstSftpChange ?? (AuthChoice.IsEnabled ? AuthChoice : PasswordChoice),
                 "기존 설정과 동일합니다. 변경할 항목을 확인하세요.");
@@ -244,6 +274,7 @@ internal partial class BatchAuthDialog : Window
         }
         int removed = targets.Zip(preview).Count(pair => pair.First.CredentialId != null && pair.Second.CredentialId == null);
         var summary = new List<string> { $"전체 {targets.Length}개 중 {changed}개 세션의 설정이 바뀝니다." };
+        if (appearance != null) summary.Add(AppearanceSummary.Text);
         if (auth.HasValue) summary.Add($"인증 방식  ·  {ModeName(auth.Value)}");
         if (user != null) summary.Add($"사용자 이름  ·  {(user == "" ? "비우기" : user)}");
         if (password == BatchAction.Set) summary.Add("비밀번호  ·  같은 비밀번호를 현재 Windows 계정에 저장");
@@ -297,7 +328,7 @@ internal partial class BatchAuthDialog : Window
         try
         {
             if (reviewed.PasswordAction == BatchAction.Set) password = SessionDialog.ReadPassword(Secret);
-            store.ApplyBatch(targets, reviewed, password);
+            store.ApplyBatch(targets, reviewed, password, appearance);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
             or UnauthorizedAccessException or CryptographicException)

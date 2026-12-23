@@ -9,6 +9,7 @@ internal static partial class Program
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         Action[] cases =
         [
+            AppearancePersistence, AppearanceValidation, AppearanceRecovery, AppearanceSuggestions, AppearanceHsv,
             ImportSessions, SkipInvalidSessions, IdentityPaths, MissingConfig, QuickConnect, RejectBadArguments,
             LocalShells, InvalidBundle, PortableKeyLink, PortableKeyMove, PortableMissingKey,
             ConcurrentEdit, ImportKeysAndBackup, AuthRouting, V2Settings, PasswordLifecycle, CheckServerKey,

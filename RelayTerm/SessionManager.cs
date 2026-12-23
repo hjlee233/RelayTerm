@@ -35,13 +35,14 @@ public partial class MainWindow
         if (SettingsLoaded)
             Status.Text = $"저장된 SSH2 세션 {store.Profiles.Count}개  ·  폴더 {store.Folders.Count}개";
         FillTree(selected);
-        UpdateUi();
+        RefreshAppearance();
     }
 
     private void RefreshAfterChange(string message, object? selected = null)
     {
         if (Search.Text.Length > 0) Search.Clear();
         FillTree(selected);
+        RefreshAppearance();
         Status.Text = message;
     }
 
@@ -227,7 +228,8 @@ public partial class MainWindow
             SortMenu(path, all: false),
             SortMenu(path, all: true),
             new Separator(),
-            BatchMenuItem("하위 세션 인증 및 SFTP 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
+            ActionItem("폴더 터미널 꾸미기…", () => CustomizeTargets([path])),
+            BatchMenuItem("하위 세션 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
             ActionItem("폴더 내보내기…", () => ExportScope([], [path], $"{path}  ·  하위 폴더 전체 내보내기")),
             ActionItem("폴더 편집 및 이동…", () => EditDirectory(path, Path.GetDirectoryName(path) ?? "")),
             ActionItem("폴더 삭제…", () => Remove(path))
@@ -242,6 +244,7 @@ public partial class MainWindow
         [
             ActionItem("새 탭에서 연결", () => Open(Current()), "Enter", "\uE8A7"),
             ActionItem("세션 설정…", () => EditProfile(Current(), Current().Folder), "F2", "\uE713"),
+            ActionItem("터미널 꾸미기…", () => CustomizeTargets([Current()])),
             new Separator(),
             ActionItem("호스트 복사", () => Clipboard.SetText(Current().Host), icon: "\uE8C8"),
             ActionItem("세션 내보내기…", () => ExportScope([Current()], [], "세션 내보내기"), icon: "\uEDE1"),
@@ -253,6 +256,7 @@ public partial class MainWindow
         [
             connect,
             ActionItem("일괄 설정…", () => EditBatch(menu, new RoutedEventArgs()), "F2", "\uE713"),
+            ActionItem("터미널 일괄 꾸미기…", () => CustomizeTargets(SelectedProfiles().Cast<object>().ToArray())),
             ActionItem("선택 항목 내보내기…", () => ExportSelection(menu, new RoutedEventArgs()), icon: "\uEDE1")
         ];
         foreach (var item in single.Concat(multiple)) menu.Items.Add(item);
@@ -287,6 +291,12 @@ public partial class MainWindow
     {
         var updated = SessionDialog.EditSession(this, store, parent, old, out bool connect, showBookmarks);
         if (updated == null) return;
+        if (old != null && updated.SameTarget(old) && (old.Name != updated.Name || old.Folder != updated.Folder))
+            foreach (var tab in tabs.Where(t => t.StoredProfile == old))
+            {
+                tab.StoredProfile = old with { Name = updated.Name, Folder = updated.Folder };
+                tab.Profile = tab.Profile with { Name = updated.Name, Folder = updated.Folder };
+            }
         RefreshAfterChange($"{updated.Name} 세션을 저장했습니다.", updated);
         if (connect) Open(updated);
     }
@@ -296,7 +306,16 @@ public partial class MainWindow
         if (SessionDialog.EditFolder(this, store.Folders, parent, old) is not { } edit) return;
         string? selected = null;
         if (RunChange(() => selected = store.SaveFolder(old, edit.Parent, edit.Name)))
+        {
+            if (old != null)
+                foreach (var tab in tabs)
+                    if (tab.StoredProfile is { } p && SessionStore.Under(p.Folder, old))
+                    {
+                        tab.StoredProfile = p with { Folder = selected + p.Folder[old.Length..] };
+                        tab.Profile = tab.Profile with { Folder = tab.StoredProfile.Folder };
+                    }
             RefreshAfterChange($"{selected} 폴더를 저장했습니다.", selected);
+        }
     }
 
     private void DeleteSelected(object sender, RoutedEventArgs e)

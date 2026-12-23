@@ -14,6 +14,9 @@ public sealed partial class TerminalPane : Border, IDisposable
     private readonly TerminalSearch history = new();
     private int zoomRemainder;
     internal int TerminalFontSize { get; private set; } = 12;
+    internal TerminalStyle StyleOptions { get; private set; } = TerminalStyle.Default;
+    internal int BaseFontSize => StyleOptions.Size ?? 12;
+    private TerminalPalette? palette;
     internal bool IsFullScreen => wheel.Alternate;
     internal bool IsSsh { get; set; }
     internal InputSettings InputOptions { get; set; } = new();
@@ -385,7 +388,7 @@ public sealed partial class TerminalPane : Border, IDisposable
 
     internal void Zoom(int change)
     {
-        int size = change == 0 ? 12 : Math.Clamp(TerminalFontSize + change, 8, 36);
+        int size = change == 0 ? BaseFontSize : Math.Clamp(TerminalFontSize + change, 8, 36);
         if (size == TerminalFontSize) return;
         TerminalFontSize = size;
         themePending = true;
@@ -539,13 +542,23 @@ public sealed partial class TerminalPane : Border, IDisposable
         State = "종료";
     }
 
+    internal void Configure(TerminalStyle options, TerminalPalette? colors)
+    {
+        if (options == StyleOptions && colors == palette) return;
+        if (options.Size != BaseFontSize) TerminalFontSize = options.Size ?? 12;
+        StyleOptions = options;
+        palette = colors;
+        themePending = true;
+        ApplyTheme(requestedTheme);
+    }
+
     internal void ApplyTheme(UiTheme theme)
     {
         if (disposed || (!themePending && requestedTheme == theme)) return;
         requestedTheme = theme;
         themePending = true;
         var colors = theme.Colors;
-        var background = colors["TerminalBackground"];
+        var background = palette == null ? colors["TerminalBackground"] : TerminalPalette.Parse(palette.Background);
         Background = new SolidColorBrush(background);
 
         // Hidden tabs keep their HWND and connection. Only defer if the HWND is not ready.
@@ -556,15 +569,24 @@ public sealed partial class TerminalPane : Border, IDisposable
             var nativeTheme = new TerminalTheme
             {
                 DefaultBackground = EasyTerminalControl.ColorToVal(background),
-                DefaultForeground = EasyTerminalControl.ColorToVal(colors["TerminalForeground"]),
-                DefaultSelectionBackground = EasyTerminalControl.ColorToVal(colors["TerminalSelection"]),
-                CursorStyle = CursorStyle.SteadyBar,
-                ColorTable = Array.ConvertAll(theme.Ansi, EasyTerminalControl.ColorToVal)
+                DefaultForeground = EasyTerminalControl.ColorToVal(palette == null ? colors["TerminalForeground"] : TerminalPalette.Parse(palette.Foreground)),
+                DefaultSelectionBackground = EasyTerminalControl.ColorToVal(palette == null ? colors["TerminalSelection"] : TerminalPalette.Parse(palette.Selection)),
+                CursorStyle = (StyleOptions.Cursor, StyleOptions.Blink) switch
+                {
+                    ("Block", true) => CursorStyle.BlinkingBlock,
+                    ("Block", _) => CursorStyle.SteadyBlock,
+                    ("Underline", true) => CursorStyle.BlinkingUnderline,
+                    ("Underline", _) => CursorStyle.SteadyUnderline,
+                    (_, true) => CursorStyle.BlinkingBar,
+                    _ => CursorStyle.SteadyBar
+                },
+                ColorTable = Array.ConvertAll(palette == null ? theme.Ansi : Array.ConvertAll(palette.Ansi, TerminalPalette.Parse),
+                    EasyTerminalControl.ColorToVal)
             };
-            terminal.SetTheme(nativeTheme, "Cascadia Mono", (short)TerminalFontSize, background);
+            terminal.SetTheme(nativeTheme, TerminalFonts.Resolve(StyleOptions.Font!), (short)TerminalFontSize, background);
             themePending = false;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
         {
             // A transient renderer failure must not terminate the shell or reconnect SSH.
             System.Diagnostics.Debug.WriteLine($"Terminal theme deferred: {ex.GetType().Name}");

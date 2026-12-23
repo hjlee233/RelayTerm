@@ -47,7 +47,8 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CredentialOwner = null);
     private sealed record Document(int Version, string[] Folders, Entry[] Sessions,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? TreeOrder = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TreeSorting? Sorting = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TreeSorting? Sorting = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Appearance = null);
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private readonly string root = Path.GetFullPath(configRoot);
     // A location hint, never an authorization check. The vault remains bound to
@@ -69,6 +70,9 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
     }
 
     public bool Portable => portable;
+    internal AppearanceBook Appearance { get; private set; } = new();
+    internal void SaveAppearance(AppearanceBook book, bool batch = false) =>
+        Commit(Folders, Profiles, backup: batch ? "batch" : null, appearance: book);
     public string FilePath => Path.Combine(root, "RelayTerm.json");
     public IReadOnlyList<string> Folders { get; private set; } = [];
     public IReadOnlyList<Profile> Profiles { get; private set; } = [];
@@ -97,6 +101,12 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             var validKeys = Folders.Cast<object>().Concat(Profiles).Select(TreeKeyOf).ToHashSet(Names);
             SetTreeOrder(doc with { Sorting = doc.Sorting?.Normalize(Folders, validKeys) });
             Warnings = [];
+            try { Appearance = doc.Appearance?.Deserialize<AppearanceBook>()?.Copy(keys: validKeys) ?? new(); }
+            catch (Exception ex) when (ex is ArgumentException or JsonException)
+            {
+                Appearance = new();
+                Warnings = ["터미널 꾸미기 설정이 잘못되어 기본값을 사용합니다."];
+            }
             originalText = contents;
             ready = true;
             if (portable) SeparatePortableCredentials(doc);
@@ -231,16 +241,20 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
     }
 
     private void Commit(IReadOnlyList<string> folders, IReadOnlyList<Profile> profiles, bool initial = false,
-        string? backup = null, IEnumerable<string>? order = null, TreeSorting? sort = null)
+        string? backup = null, IEnumerable<string>? order = null, TreeSorting? sort = null,
+        AppearanceBook? appearance = null, Func<string,string>? rename = null, bool replaceTree = false)
     {
         if (!initial && !ready) throw new InvalidOperationException("설정을 새로 고친 후 다시 시도하세요.");
         Validate(folders, profiles);
         var validKeys = folders.Cast<object>().Concat(profiles).Select(TreeKeyOf).ToHashSet(Names);
         var keys = (order ?? treeOrder.Keys).Intersect(validKeys, Names).ToArray();
+        var book = (appearance ?? Appearance).Copy(rename, replaceTree ? new HashSet<string>() : validKeys);
         var doc = new Document(1, folders.ToArray(), profiles.Select(p =>
             new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId, p.Sftp,
                 p.CredentialId is Guid id && !foreignCredentials.Contains(id) ? credentialOwner : null)).ToArray(),
-            keys.Length == 0 ? null : keys, (sort ?? sorting).Normalize(folders, validKeys));
+            keys.Length == 0 ? null : keys, (sort ?? sorting).Normalize(folders, validKeys),
+            book.Styles.Count + book.Presets.Count == 0 ? null : JsonSerializer.SerializeToElement(book,
+                new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }));
         string text = JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
         // Serialize writers across app instances, then reject any stale in-memory view.
         using var guard = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
@@ -263,6 +277,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
         var previous = Profiles;
         Profiles = profiles.ToArray();
+        Appearance = book;
         Folders = doc.Folders;
         SetTreeOrder(doc);
         originalText = text;
@@ -284,17 +299,17 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         return updated;
     }
 
-    public Profile SaveWithPassword(Profile? original, Profile updated, byte[] password)
+    public Profile SaveWithPassword(Profile? original, Profile updated, byte[] password, AppearanceBook? appearance = null)
     {
         var saved = updated with { Auth = AuthMode.Password, CredentialId = Guid.NewGuid() };
         if (original != null) saved = saved with { Sftp = saved.Sftp.ForEdit(original, saved) };
         PasswordVault.Store(saved, password, credentialRoot);
-        try { SaveSession(original, saved); }
+        try { SaveSession(original, saved, appearance); }
         catch { PasswordVault.Delete(saved, credentialRoot); throw; }
         return saved;
     }
 
-    public void ApplyBatch(IReadOnlyList<Profile> targets, BatchAuth changes, byte[]? password)
+    public void ApplyBatch(IReadOnlyList<Profile> targets, BatchAuth changes, byte[]? password, AppearanceBook? appearance = null)
     {
         if (!ready) throw new InvalidOperationException("설정을 새로 고친 후 다시 시도하세요.");
         if (targets.Count == 0) throw new ArgumentException("변경할 세션을 선택하세요.");
@@ -336,7 +351,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
                 PasswordVault.Store(profile, password!, credentialRoot);
                 staged++;
             }
-            Commit(Folders, next, backup: "batch");
+            Commit(Folders, next, backup: "batch", appearance: appearance);
         }
         catch
         {
@@ -351,7 +366,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         }
     }
 
-    public void SaveSession(Profile? original, Profile updated)
+    public void SaveSession(Profile? original, Profile updated, AppearanceBook? appearance = null)
     {
         if (original?.CredentialId is Guid id && updated.CredentialId == id &&
             (!original.SameTarget(updated) || updated.Auth != AuthMode.Password))
@@ -366,12 +381,13 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             if (index < 0) throw new InvalidOperationException("대상 세션이 없습니다.");
             next[index] = updated with { Sftp = updated.Sftp.ForEdit(original, updated) };
         }
-        if (original == null || TreeKeyOf(original) == TreeKeyOf(updated)) Commit(Folders, next);
+        if (original == null || TreeKeyOf(original) == TreeKeyOf(updated))
+            Commit(Folders, next, appearance: appearance, rename: k => k == AppearanceBook.Draft ? TreeKeyOf(updated) : k);
         else
         {
             string from = TreeKeyOf(original), to = TreeKeyOf(updated);
             string Rename(string key) => Names.Equals(key, from) ? to : key;
-            Commit(Folders, next, order: treeOrder.Keys.Select(Rename),
+            Commit(Folders, next, order: treeOrder.Keys.Select(Rename), appearance: appearance, rename: Rename,
                 sort: sorting with { External = sorting.External.Select(Rename).ToArray() });
         }
     }
@@ -400,6 +416,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             if (from == "" || Under(parentPath, from)) throw new ArgumentException("폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.");
             string Move(string value) => Under(value, from) ? path + value[from.Length..] : value;
             Commit(Folders.Select(Move).ToArray(), Profiles.Select(p => p with { Folder = Move(p.Folder) }).ToArray(),
+                rename: k => k.StartsWith(from + @"\", StringComparison.OrdinalIgnoreCase) ? path + k[from.Length..] : k,
                 order: treeOrder.Keys.Select(k => k.StartsWith(from + @"\", StringComparison.OrdinalIgnoreCase)
                     ? path + k[from.Length..] : k), sort: sorting.RenameFolder(from, path));
         }
@@ -454,7 +471,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
                     : p;
             }
         }
-        Commit(folders, profiles, backup: "import", order: mode == ImportMode.Replace ? [] : null,
+        Commit(folders, profiles, backup: "import", order: mode == ImportMode.Replace ? [] : null, replaceTree: mode == ImportMode.Replace,
             sort: (mode == ImportMode.Replace ? TreeSorting.Empty : sorting).WithSource(incoming));
         Warnings = incoming.Warnings;
     }

@@ -23,6 +23,18 @@ internal partial class SessionDialog : Window
     private readonly Profile? original;
     private readonly bool savedPassword;
     private SessionStore? editStore;
+    private AppearanceBook? appearance;
+    private string AppearanceKey => original == null ? AppearanceBook.Draft : SessionStore.TreeKeyOf(original);
+
+    private void EditAppearance(object sender, RoutedEventArgs e)
+    {
+        if (editStore == null) return;
+        var dialog = new AppearanceDialog(this, appearance ?? editStore.Appearance, [AppearanceKey],
+            (ParentFolder.SelectedItem as FolderChoice)?.Path ?? "", $"세션  ·  {ItemName.Text.Trim()}", null);
+        if (dialog.ShowDialog() != true) return;
+        appearance = dialog.Result;
+        AppearanceSummary.Text = AppearanceDialog.Describe(appearance.Get(AppearanceKey));
+    }
     private bool forgetRequested;
     private bool connectAfterSave;
     private Profile? result;
@@ -32,6 +44,7 @@ internal partial class SessionDialog : Window
         string parent, Profile? original, out bool connect, bool showBookmarks = false)
     {
         var dialog = new SessionDialog(owner, store.Folders, parent, original, false, null) { editStore = store };
+        dialog.AppearanceSummary.Text = AppearanceDialog.Describe(store.Appearance.Get(dialog.AppearanceKey));
         if (showBookmarks) dialog.BookmarkTab.IsSelected = true;
         connect = false;
         try
@@ -338,9 +351,9 @@ internal partial class SessionDialog : Window
                     if (replacePassword)
                     {
                         replacement = ReadPassword(Secret);
-                        profile = editStore.SaveWithPassword(original, profile, replacement);
+                        profile = editStore.SaveWithPassword(original, profile, replacement, appearance);
                     }
-                    else editStore.SaveSession(original, profile);
+                    else editStore.SaveSession(original, profile, appearance);
                 }
                 catch (Exception ex) when (MainWindow.IsSettingsError(ex))
                 {
