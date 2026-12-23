@@ -30,5 +30,8 @@
     <Compile Include="../RelayTerm/RemoteFiles.cs" Link="RemoteFiles.cs" />
     <Compile Include="../RelayTerm/RemoteEdits.cs" Link="RemoteEdits.cs" />
     <Compile Include="../RelayTerm/ReleaseUpdate.cs" Link="ReleaseUpdate.cs" />
+    <Compile Include="../RelayTerm/SignedPackage.cs" Link="SignedPackage.cs" />
+    <Compile Include="../RelayTerm/PortableUpdate.cs" Link="PortableUpdate.cs" />
+    <EmbeddedResource Include="../RelayTerm/Themes/Enterprise.json" LogicalName="RelayTerm.Themes.Enterprise.json"/>
   </ItemGroup>
 </Project>

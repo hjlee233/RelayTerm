@@ -16,13 +16,18 @@ internal sealed record ReleaseUpdate(string LatestVersion, int Comparison, strin
         MaxResponseContentBufferSize = 1024 * 1024
     };
 
+    internal SignedPackage? Package { get; init; }
+
     private sealed record Release(
+        [property: JsonPropertyName("body")] string? Body,
         [property: JsonPropertyName("tag_name")] string? Tag,
         [property: JsonPropertyName("draft")] bool? Draft,
         [property: JsonPropertyName("prerelease")] bool? Prerelease,
         [property: JsonPropertyName("assets")] Asset?[]? Assets);
 
     private sealed record Asset(
+        [property: JsonPropertyName("size")] long Size,
+        [property: JsonPropertyName("digest")] string? Digest,
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("state")] string? State,
         [property: JsonPropertyName("browser_download_url")] string? Url);
@@ -54,12 +59,15 @@ internal sealed record ReleaseUpdate(string LatestVersion, int Comparison, strin
         string number = tag.TrimStart('v', 'V');
         string file = $"RelayTerm-Portable-{number}-win-x64.zip";
         string url = $"{Releases}/download/{tag}/{file}";
-        bool available = comparison > 0 && release.Assets?.Any(a =>
-            a is { State: "uploaded" } && a.Name == file && a.Url == url) == true;
-        return new ReleaseUpdate(number, comparison, $"{Releases}/tag/{tag}", available ? url : null);
+        var asset = comparison > 0 ? release.Assets?.FirstOrDefault(a =>
+            a is { State: "uploaded" } && a.Name == file && a.Url == url) : null;
+        return new ReleaseUpdate(number, comparison, $"{Releases}/tag/{tag}", asset != null ? url : null)
+        {
+            Package = asset == null ? null : SignedPackage.Read(number, asset.Size, asset.Digest, release.Body)
+        };
     }
 
-    private static Version NumericVersion(string value)
+    internal static Version NumericVersion(string value)
     {
         // ReleaseLayout.ps1 shortens 1.0.0 to 1 and 0.7.0 to 0.7.
         if (value.StartsWith('v') || value.StartsWith('V')) value = value[1..];

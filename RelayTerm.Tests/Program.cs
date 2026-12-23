@@ -17,6 +17,7 @@ internal static partial class Program
             ArchiveUpdateCredentials, ArchiveRollback,
             SftpValidation, SftpPersistence, SftpBatch, SftpServerChange, SftpArchiveRoundTrip, SftpArchiveV1,
             BookmarkPersistence, BookmarkArchive, ShellReadiness, ReleaseVersions, ReleaseAssets,
+            UpdateDownloadChecks, UpdateArchiveChecks, UpdatePreservesData, UpdateInterrupted, UpdatePartialFailure,
             FirstRunOnly, SessionAndFolderEdits, SessionTreeMoves, InvalidTreeMoves, SessionSorting, ExternalSorting,
             InvalidEdits, ImportConflicts, CorruptStore,
             PortableSessionMove, MigratePortableLinks, PortableCredentialIsolation, ExternalImportImpact, ChangedArchiveTarget,

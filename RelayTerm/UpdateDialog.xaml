@@ -16,10 +16,18 @@
     </StackPanel>
    </DockPanel>
    <TextBlock x:Name="Details" Margin="0,16,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+   <ProgressBar x:Name="ProgressBar" Margin="0,12,0,0" Height="6" Maximum="1"
+                Foreground="{DynamicResource AccentFill}" Background="{DynamicResource Line}" Visibility="Collapsed"/>
+   <DockPanel Margin="0,12,0,0" LastChildFill="False" x:Name="Actions" Visibility="Collapsed">
+    <Button x:Name="Manual" Content="ZIP 직접 다운로드" Foreground="{DynamicResource Link}"
+            Click="OpenDownload" Padding="3,6" ToolTip="브라우저에서 ZIP만 다운로드합니다."/>
+    <Button x:Name="Install" DockPanel.Dock="Right" Content="업데이트 및 재시작" Style="{StaticResource Accent}"
+            Click="InstallClick" Padding="14,6"/>
+   </DockPanel>
    <DockPanel Margin="0,20,0,0" LastChildFill="False">
     <Button x:Name="Notes" Content="릴리스 노트" Click="OpenNotes" Foreground="{DynamicResource Link}" Padding="3,6"
             ToolTip="기본 브라우저에서 GitHub 릴리스 열기" Visibility="Collapsed"/>
-    <Button DockPanel.Dock="Right" Content="닫기" MinWidth="66" Click="Dismiss" BorderBrush="{DynamicResource Line}"/>
+    <Button DockPanel.Dock="Right" x:Name="DismissButton" Content="닫기" MinWidth="66" Click="Dismiss" BorderBrush="{DynamicResource Line}"/>
     <Button DockPanel.Dock="Right" x:Name="Download" Content="포터블 ZIP 다운로드" Margin="0,0,8,0"
             Style="{StaticResource Accent}" Click="OpenDownload" Visibility="Collapsed" ToolTip="기본 브라우저로 Windows x64 포터블 ZIP 다운로드"/>
     <Button DockPanel.Dock="Right" x:Name="Retry" Content="다시 확인" Margin="0,0,8,0"

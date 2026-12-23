@@ -21,15 +21,18 @@ public partial class MainWindow
         catch (Exception ex) when (IsSettingsError(ex))
         {
             Status.Text = "세션 설정을 처리하지 못했습니다.";
-            Alert($"{Status.Text}\n\n{ex.Message}\n\nRelayTerm 설정\n{store.FilePath}");
+            if (!App.Trial) Alert($"{Status.Text}\n\n{ex.Message}\n\nRelayTerm 설정\n{store.FilePath}");
             return false;
         }
     }
 
+    internal bool SettingsLoaded { get; private set; }
+
     private void Reload()
     {
         object? selected = Selected;
-        if (RunChange(() => store.Load()))
+        SettingsLoaded = RunChange(() => store.Load());
+        if (SettingsLoaded)
             Status.Text = $"저장된 SSH2 세션 {store.Profiles.Count}개  ·  폴더 {store.Folders.Count}개";
         FillTree(selected);
         UpdateUi();

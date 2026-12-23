@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.7.4</Version>
+    <Version>0.8.0</Version>
     <Authors>hjlee233</Authors>
     <Copyright>Copyright (c) 2026 hjlee233</Copyright>
     <RepositoryUrl>https://github.com/hjlee233/RelayTerm</RepositoryUrl>
@@ -20,6 +20,7 @@
   <ItemGroup>
     <Resource Include="Artwork\Cyberpunk.png"/>
     <EmbeddedResource Include="Themes\Enterprise.json;Themes\Cyberpunk.json;Themes\Matrix.json" />
+    <EmbeddedResource Include="Themes\Jarvis.json;Themes\Jarvis.png" />
     <None Update="Themes\Enterprise.json;Themes\Cyberpunk.json;Themes\Matrix.json;Themes\Jarvis.json;Themes\Jarvis.png"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="../docs/DesignGuide.md" Link="docs/DesignGuide.md" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

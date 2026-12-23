@@ -7,6 +7,36 @@ public partial class MainWindow
     internal Func<string, CancellationToken, Task<ReleaseUpdate>> FetchRelease { get; set; } = ReleaseUpdate.CheckAsync;
     private Task<ReleaseUpdate>? startupCheck;
     private ReleaseUpdate? availableUpdate;
+    private UpdateWorker? pendingRestart;
+
+    internal string? UpdateWaitReason()
+    {
+        if (!SettingsLoaded) return "세션 설정을 정상적으로 불러온 후 다시 시도하세요.";
+        if (uploads.Count > 0 || browserTransfers.Count > 0)
+            return "SFTP 작업이 끝나면 계속합니다. 열려 있는 업로드 창을 닫아 주세요.";
+        if (!IsEnabled || closingTabs || waitingForTransfers)
+            return "열려 있는 대화창이나 작업이 끝나면 계속합니다.";
+        if (UpdateWorker.OtherInstance()) return "같은 폴더에서 실행 중인 다른 RelayTerm 창을 닫으면 계속합니다.";
+        return null;
+    }
+
+    internal bool RestartAfterUpdate(UpdateWorker worker)
+    {
+        if (UpdateWaitReason() != null) return false;
+        pendingRestart = worker;
+        Closed += Finish;
+        Close();
+        Closed -= Finish;
+        bool handedOff = pendingRestart == null;
+        pendingRestart = null;
+        return handedOff;
+
+        void Finish(object? sender, EventArgs args)
+        {
+            pendingRestart = null;
+            worker.HandOff();
+        }
+    }
 
     private async void CheckAtStartup(object? sender, EventArgs e)
     {

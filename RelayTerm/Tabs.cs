@@ -568,7 +568,11 @@ public partial class MainWindow
             ? "\n진행 중인 업로드도 취소됩니다." : "";
         if (browserTransfers.Any(b => b.Downloading)) warning += "\n진행 중인 다운로드도 취소됩니다.";
         if (browserTransfers.Any(b => b.Editing)) warning += "\nSFTP 작업을 중단합니다. 이미 변경하거나 삭제한 항목은 복구되지 않습니다.";
-        if ((count > 0 || warning.Length > 0) && !Confirm($"실행 중인 세션 {count}개를 모두 종료할까요?" + warning))
+        string prompt = pendingRestart != null
+            ? $"실행 중인 세션 {count}개를 종료하고 업데이트 후 재시작할까요?\n현재 연결과 실행 중인 명령은 복원되지 않습니다."
+            : $"실행 중인 세션 {count}개를 모두 종료할까요?" + warning;
+        if (((count > 0 || warning.Length > 0) && !Confirm(prompt)) ||
+            (pendingRestart != null && (!pendingRestart.Running || uploads.Count != 0 || browserTransfers.Count != 0 || UpdateWorker.OtherInstance())))
         {
             closingTabs = false;
             e.Cancel = true;
