@@ -9,17 +9,19 @@ namespace RelayTerm;
 
 internal partial class SftpBrowserPane : UserControl, IDisposable
 {
-    private readonly TerminalPane terminal;
+    private readonly IBrowserTerminal terminal;
     private readonly IBrowserFiles files;
     private readonly DirectoryFollower follower = new();
     private CancellationTokenSource? operation;
-    private record Request(string Path, bool Prompt, string? SelectName = null, string? Feedback = null, bool Error = false);
+    private record Request(string Path, bool Prompt, string? SelectName = null, string? Feedback = null,
+        bool Error = false, int? ShellRevision = null);
     private Request? pending;
     private bool shown, disposed, needsLogin, choosingTarget;
-    private string? directory, lastShell;
+    private string? directory, lastShell, deniedPath;
     private string listedUser = "";
     private bool followOnce, refreshAfterResume;
-    internal Profile Profile { get; }
+    internal Profile Profile { get; private set; }
+    private readonly string tabLabel;
     internal bool Downloading { get; private set; }
     internal bool Uploading { get; private set; }
     internal bool Editing { get; private set; }
@@ -44,7 +46,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         public override string ToString() => Name;
     }
 
-    internal SftpBrowserPane(string label, TerminalPane terminal, Profile profile, IBrowserFiles files)
+    internal SftpBrowserPane(string label, IBrowserTerminal terminal, Profile profile, IBrowserFiles files)
     {
         InitializeComponent();
         Profile = profile;
@@ -52,8 +54,9 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         this.files = files;
         EnableFileDrop();
         EnableExplorerDrag();
-        TabLabel.Text = label;
-        TabLabel.ToolTip = $"{profile.Host}:{profile.Port}";
+        tabLabel = label;
+        PathBox.TextChanged += (_, _) => UpdateStar();
+        UpdateNavigation();
         CurrentPath(profile.Sftp.Folder);
         EmptyText.Text = "터미널 경로 확인 중…";
         UpdateActions();
@@ -71,7 +74,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         if (shown || disposed) return;
         shown = true;
         terminal.OutputObserved += follower.ObserveOutput;
-        if (Follow.IsChecked == true)
+        if (FollowsShell)
         {
             refreshAfterResume = directory != null && !Transferring;
             Track();
@@ -134,6 +137,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
             return;
         }
         if (needsLogin && operation == null) { CurrentPath(path); return; }
+        if (!force && !refresh && !needsLogin && path == directory) return;
         Navigate(path);
     }
 
@@ -141,6 +145,13 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     {
         if (shown && path == directory && operation == null && !choosingTarget && Files.SelectedItems.Count == 0)
             Navigate(path);
+    }
+
+    private void Browse(string path)
+    {
+        if (!shown || disposed || operation != null) return;
+        pending = new Request(path, true, ShellRevision: SendsToShell ? terminal.Directory.ShellState.Revision : null);
+        RunNext();
     }
 
     private void Navigate(string path, bool prompt = false)
@@ -156,7 +167,8 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
             operation != null || pending is not { } request) return;
         pending = null;
         using var stop = operation = new CancellationTokenSource();
-        CurrentPath(request.Path);
+        // Keep the address and the displayed rows together until the server accepts the new path.
+        CurrentPath(directory ?? request.Path);
         Message("폴더를 불러오는 중…");
         EmptyText.Text = Info.Text;
         Login.Visibility = Visibility.Collapsed;
@@ -165,9 +177,11 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         {
             var result = await files.ReadAsync(request.Path, request.Prompt, stop.Token);
             if (stop.IsCancellationRequested || pending != null) return;
+            deniedPath = null;
             needsLogin = result == null;
             if (result == null)
             {
+                CurrentPath(request.Path);
                 Files.ItemsSource = null;
                 directory = null;
                 EmptyText.Text = "SFTP 인증이 필요합니다.";
@@ -179,20 +193,45 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
             directory = result.Directory;
             listedUser = result.User;
             CurrentPath(directory);
-            TabLabel.ToolTip = $"{result.User}@{Profile.Host}:{Profile.Port}";
+            UpdateNavigation();
             Files.ItemsSource = result.Entries.Select(e => new Row(e)).ToArray();
             if (request.SelectName != null && directory == request.Path)
                 Files.SelectedItem = Files.Items.Cast<Row>().FirstOrDefault(r => r.Name == request.SelectName);
             if (Files.Items.Count > 0) Files.ScrollIntoView(Files.SelectedItem ?? Files.Items[0]);
             EmptyText.Text = "빈 폴더입니다.";
             if (request.Feedback != null) Message(request.Feedback, request.Error);
-            else Message(Follow.IsChecked == true && lastShell == null
+            else Message(FollowsShell && lastShell == null
                 ? "터미널 경로 미확인 · SFTP 폴더 표시"
                 : $"{result.User}@{Profile.Host}");
+            if (request.ShellRevision is int revision && SendsToShell)
+                await SendDirectoryAsync(directory, revision, false, stop.Token);
         }
         catch (Exception ex)
         {
             if (stop.IsCancellationRequested || pending != null) return;
+            if (ex is SftpPermissionDeniedException)
+            {
+                needsLogin = false;
+                if (directory != null && request.Path.TrimEnd('/') != directory.TrimEnd('/'))
+                {
+                    // A failed navigation must not discard the last successful listing or selection.
+                    CurrentPath(directory);
+                    EmptyText.Text = "빈 폴더입니다.";
+                }
+                else
+                {
+                    // First listing or access revoked on refresh. Allow going up without
+                    // treating an unreadable folder as a valid file operation target.
+                    deniedPath = request.Path.TrimEnd('/');
+                    directory = null;
+                    Files.ItemsSource = null;
+                    EmptyText.Text = "상위 폴더나 홈 또는 다른 경로를 선택하세요.";
+                }
+                Message($"폴더를 읽을 권한이 없습니다. · {request.Path}", true);
+                return;
+            }
+            deniedPath = null;
+            CurrentPath(request.Path);
             directory = null;
             Files.ItemsSource = null;
             EmptyText.Text = "폴더를 열 수 없습니다.";
@@ -200,7 +239,6 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
             Login.Visibility = Visibility.Visible;
             Message(ex switch
             {
-                SftpPermissionDeniedException => "폴더를 읽을 권한이 없습니다.",
                 SftpPathNotFoundException => "폴더가 없습니다. 홈 또는 다른 경로를 선택하세요.",
                 _ => ex.Message
             }, true);
@@ -230,8 +268,10 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         bool idle = operation == null && !choosingTarget;
         PathBox.IsReadOnly = !idle;
         HomeButton.IsEnabled = GoButton.IsEnabled = RefreshButton.IsEnabled = SyncNow.IsEnabled = Follow.IsEnabled = idle;
+        BookmarkButton.IsEnabled = idle;
+        UpdateStar();
         // Keep the actual row and parent button hit-testable inside the OLE drag loop.
-        UpButton.IsEnabled = (idle || outbound != null) && directory != null && directory != "/";
+        UpButton.IsEnabled = (idle || outbound != null) && ParentPath != null;
         Files.IsEnabled = CanSelect || outbound != null;
         Empty.Visibility = Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Busy.Visibility = operation != null ? Visibility.Visible : Visibility.Collapsed;
@@ -243,25 +283,14 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     }
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateActions();
-    private void FollowClick(object sender, RoutedEventArgs e)
-    {
-        if (Follow.IsChecked == true) { lastShell = null; Track(); }
-        else { follower.Stop(); Message("자동 동기화 꺼짐"); }
-    }
-    private void SyncClick(object sender, RoutedEventArgs e)
-    {
-        lastShell = null;
-        Track(Follow.IsChecked != true);
-    }
-
     private void RefreshClick(object sender, RoutedEventArgs e) => Navigate(directory ?? PathBox.Text, needsLogin);
     private void LoginClick(object sender, RoutedEventArgs e) => Navigate(PathBox.Text, true);
-    private void HomeClick(object sender, RoutedEventArgs e) => Navigate("~", true);
-    private string? ParentPath => directory is { } path && path != "/"
+    private void HomeClick(object sender, RoutedEventArgs e) => Browse("~");
+    private string? ParentPath => (directory ?? deniedPath) is { Length: > 1 } path && path.StartsWith('/')
         ? path[..Math.Max(1, path.LastIndexOf('/'))] : null;
     private void ParentClick(object sender, RoutedEventArgs e)
     {
-        if (operation == null && ParentPath is { } parent) Navigate(parent, true);
+        if (operation == null && ParentPath is { } parent) Browse(parent);
     }
     private void GoClick(object sender, RoutedEventArgs e)
     {
@@ -269,7 +298,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
         if (string.IsNullOrWhiteSpace(path)) path = "~";
         if (!path.StartsWith('/') && path != "~" && !path.StartsWith("~/") && directory != null)
             path = directory.TrimEnd('/') + "/" + path;
-        Navigate(path, true);
+        Browse(path);
     }
     private void PathKey(object sender, KeyEventArgs e)
     {
@@ -339,7 +368,7 @@ internal partial class SftpBrowserPane : UserControl, IDisposable
     private void ActivateRow()
     {
         if (Files.SelectedItems.Count == 1 && Files.SelectedItem is Row { Entry.IsDirectory: true } row)
-            Navigate(row.Entry.Path, true);
+            Browse(row.Entry.Path);
         else if (CanDownload) DownloadClick(this, new RoutedEventArgs());
         else if (Files.SelectedItems.Count > 0) Message("링크와 특수 파일은 열 수 없습니다.", true);
     }

@@ -17,6 +17,14 @@ internal sealed class RemoteDirectory
     private volatile string? current;
     private string? reportedHost;
     private int commandRevision;
+    private int inputRevision;
+    private bool draft, prompt, started, executing;
+    private int promptMatch, vscodeMatch;
+    private const string Prompt = "\x1b]133;", VsPrompt = "\x1b]633;";
+    internal (int Revision, bool Draft, bool Ready, bool Executing, bool PromptPending) ShellState
+    {
+        get { lock (value) return (inputRevision, draft, prompt, executing, started || report is Prompt or VsPrompt); }
+    }
     internal int CommandRevision => Volatile.Read(ref commandRevision);
 
     // Read the host and path under one lock so a new report cannot change one
@@ -39,9 +47,21 @@ internal sealed class RemoteDirectory
     // form. Do not retain keystrokes, parse commands or infer a path from text.
     public void ObserveInput(string input)
     {
-        if (input.Contains('\r') || input.Contains('\n') || input.Contains("\x1b[13;", StringComparison.Ordinal))
+        if (input.Length == 0) return;
+        lock (value)
         {
-            lock (value)
+            inputRevision++;
+            prompt = started = false;
+            if (report is Prompt or VsPrompt)
+            {
+                report = null;
+                escape = false;
+                value.Clear();
+            }
+            promptMatch = vscodeMatch = 0;
+            bool enter = input.Contains('\r') || input.Contains('\n') || input.Contains("\x1b[13;", StringComparison.Ordinal);
+            draft = !input.EndsWith('\r') && !input.EndsWith('\n') && !input.StartsWith("\x1b[13;", StringComparison.Ordinal);
+            if (enter)
             {
                 current = report = reportedHost = null;
                 Interlocked.Increment(ref commandRevision);
@@ -52,17 +72,40 @@ internal sealed class RemoteDirectory
         }
     }
 
+    // Shell integration markers are readiness hints, never a source of commands or paths.
+    private void ObservePrompt()
+    {
+        if (value.Length == 0 || (value.Length > 1 && value[1] != ';')) return;
+        switch (value[0])
+        {
+            case 'A': started = true; prompt = false; executing = false; break;
+            case 'B': prompt = started && !draft; started = false; break;
+            case 'C': executing = true; prompt = started = false; break;
+            case 'D': executing = prompt = started = false; break;
+        }
+    }
+
     public void Observe(string chunk)
     {
         lock (value)
         {
-            if (report == null && fileMatch == 0 && dirMatch == 0 && !chunk.Contains('\x1b')) return;
+            if (report == null && fileMatch == 0 && dirMatch == 0 &&
+                promptMatch == 0 && vscodeMatch == 0 && !chunk.Contains('\x1b')) return;
             foreach (char c in chunk)
             {
                 if (report == null)
                 {
                     fileMatch = Match(Osc7, fileMatch, c);
                     dirMatch = Match(CurrentDir, dirMatch, c);
+                    promptMatch = Match(Prompt, promptMatch, c);
+                    vscodeMatch = Match(VsPrompt, vscodeMatch, c);
+                    if (promptMatch == Prompt.Length || vscodeMatch == VsPrompt.Length)
+                    {
+                        report = promptMatch == Prompt.Length ? Prompt : VsPrompt;
+                        promptMatch = vscodeMatch = 0;
+                        prompt = false;
+                        continue;
+                    }
                     if (fileMatch != Osc7.Length && dirMatch != CurrentDir.Length) continue;
                     report = fileMatch == Osc7.Length ? Osc7 : CurrentDir;
                     fileMatch = dirMatch = 0;
@@ -75,9 +118,13 @@ internal sealed class RemoteDirectory
                 {
                     if (escape ? c == '\\' : c == '\a')
                     {
-                        // iTerm's CurrentDir is a literal path, not a URL.
-                        var path = report == Osc7 ? DecodeFileUri(value.ToString(), out reportedHost) : value.ToString();
-                        if (path != null && SafePath(path)) current = path;
+                        if (report is Prompt or VsPrompt) ObservePrompt();
+                        else
+                        {
+                            // iTerm's CurrentDir is a literal path, not a URL.
+                            var path = report == Osc7 ? DecodeFileUri(value.ToString(), out reportedHost) : value.ToString();
+                            if (path != null && SafePath(path)) current = path;
+                        }
                     }
                     else if (escape && c == ']') fileMatch = dirMatch = 2; // new ESC ] sequence
                     value.Clear();
@@ -123,5 +170,17 @@ internal sealed class RemoteDirectory
         for (int i = 0; i < path.Length; i++)
             if (path[i] == '%' && HasEscape(path, i)) return false;
         return !path.Split('/').Any(part => part is "." or ".." || part != part.Trim());
+    }
+
+    // Only absolute, successfully listed SFTP paths can be sent. The quoted argument
+    // is one literal shell word, even for apostrophes, spaces and command punctuation.
+    internal static string CdCommand(string path)
+    {
+        if (!SafePath(path))
+            throw new ArgumentException("SSH에 전달할 수 없는 경로입니다.");
+        string command = "cd '" + path.Replace("'", "'\\''") + "'\r";
+        if (Encoding.UTF8.GetByteCount(command) > 3500)
+            throw new ArgumentException("SSH에 전달할 경로가 너무 깁니다.");
+        return command;
     }
 }

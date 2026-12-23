@@ -130,7 +130,10 @@ internal sealed class IntegratedSshConnection(Profile profile, byte[] secret, Fu
 
     // Never type into the PTY or open another login. The exec request shares
     // this tab's SSH transport and is independent of the interactive stream.
-    internal async Task<string?> ProbeDirectoryAsync(CancellationToken token)
+    internal Task<string?> ProbeDirectoryAsync(CancellationToken token) => ProbeAsync(LinuxDirectoryProbe.Command, token);
+    internal Task<string?> ProbeShellAsync(CancellationToken token) => ProbeAsync(LinuxDirectoryProbe.ShellCommand, token);
+
+    private async Task<string?> ProbeAsync(string script, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
         var cancel = linked.Token;
@@ -142,7 +145,7 @@ internal sealed class IntegratedSshConnection(Profile profile, byte[] secret, Fu
             {
                 var client = transport;
                 if (client == null || !Running) return null;
-                using var command = client.CreateCommand(LinuxDirectoryProbe.Command.ReplaceLineEndings("\n"));
+                using var command = client.CreateCommand(script.ReplaceLineEndings("\n"));
                 command.CommandTimeout = TimeSpan.FromSeconds(3);
                 await command.ExecuteAsync(cancel).ConfigureAwait(false);
                 if (command.ExitStatus != 0 || !Running || cancel.IsCancellationRequested) return null;

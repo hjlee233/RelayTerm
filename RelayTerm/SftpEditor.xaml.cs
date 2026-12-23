@@ -6,6 +6,7 @@ namespace RelayTerm;
 internal partial class SftpEditor : UserControl
 {
     private string originalUser = "";
+    private SftpBookmark[] bookmarks = [];
 
     public SftpEditor()
     {
@@ -19,6 +20,8 @@ internal partial class SftpEditor : UserControl
     internal void LoadSettings(SftpSettings settings)
     {
         Folder.Text = settings.Folder;
+        SyncMode.SelectedIndex = (int)settings.PathSync;
+        bookmarks = settings.Bookmarks;
         PreferCurrent.IsChecked = settings.PreferCurrent;
         HideDialog.IsChecked = settings.HideDialog;
         KeepAlive.IsChecked = settings.KeepAlive;
@@ -33,7 +36,8 @@ internal partial class SftpEditor : UserControl
         bool useSsh = UseSshAuth.IsChecked == true;
         var settings = new SftpSettings(Folder.Text, PreferCurrent.IsChecked == true,
             HideDialog.Visibility == Visibility.Visible && HideDialog.IsChecked == true, KeepAlive.IsChecked == true, useSsh,
-            (SftpConflict)Conflict.SelectedIndex, useSsh ? originalUser : User.Text.Trim());
+            (SftpConflict)Conflict.SelectedIndex, useSsh ? originalUser : User.Text.Trim())
+            { PathSync = (PathSyncMode)SyncMode.SelectedIndex, Bookmarks = bookmarks };
         settings.Validate();
         return settings;
     }

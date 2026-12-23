@@ -11,12 +11,50 @@ namespace RelayTerm;
 public enum ShellKind { Ssh, PowerShell, Cmd }
 public enum AuthMode { Auto, Password, PublicKey, Interactive, Ask, IntegratedKey }
 public enum SftpConflict { Ask, Skip, Replace }
+public enum PathSyncMode { SshToSftp, SftpToSsh, Both, Off }
+
+public sealed record SftpBookmark(string Name, string Path)
+{
+    internal const int Limit = 256;
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Name) || Name.Length > 100 || Name != Name.Trim() ||
+            Name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format))
+            throw new ArgumentException("북마크 이름은 앞뒤 공백 없이 1~100자로 입력하세요.");
+        if (string.IsNullOrEmpty(Path) || !RemoteDirectory.SafePath(Path) || (Path.Length > 1 && Path.EndsWith('/')))
+            throw new ArgumentException("북마크에는 /로 시작하는 절대 경로를 입력하세요. 상대 경로나 제어 문자는 사용할 수 없습니다.");
+    }
+}
 
 public sealed record SftpSettings(string Folder = "~", bool PreferCurrent = true, bool HideDialog = false,
     bool KeepAlive = true, bool UseSshAuth = true, SftpConflict Conflict = SftpConflict.Ask, string User = "")
 {
+    public PathSyncMode PathSync { get; init; } = PathSyncMode.SshToSftp;
+    public SftpBookmark[] Bookmarks { get; init; } = [];
+    internal bool HasNavigation => PathSync != PathSyncMode.SshToSftp || Bookmarks.Length != 0;
+    internal SftpSettings WithNavigation(SftpSettings source) =>
+        this with { PathSync = source.PathSync, Bookmarks = source.Bookmarks };
+
+    // Profile equality is used for stale-write checks and live tab binding.
+    public bool Equals(SftpSettings? other) => other != null && Folder == other.Folder &&
+        PreferCurrent == other.PreferCurrent && HideDialog == other.HideDialog && KeepAlive == other.KeepAlive &&
+        UseSshAuth == other.UseSshAuth && Conflict == other.Conflict && User == other.User &&
+        PathSync == other.PathSync && Bookmarks.SequenceEqual(other.Bookmarks);
+
+    public override int GetHashCode() => HashCode.Combine(Folder, PreferCurrent, HideDialog, KeepAlive,
+        UseSshAuth, Conflict, User, PathSync);
+
     public void Validate()
     {
+        if (!Enum.IsDefined(PathSync) || Bookmarks == null || Bookmarks.Length > SftpBookmark.Limit)
+            throw new ArgumentException($"경로 동기화 설정 또는 북마크 개수(최대 {SftpBookmark.Limit}개)를 확인하세요.");
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var bookmark in Bookmarks)
+        {
+            ArgumentNullException.ThrowIfNull(bookmark);
+            bookmark.Validate();
+            if (!paths.Add(bookmark.Path)) throw new ArgumentException("이미 등록된 북마크 경로입니다.");
+        }
         if (string.IsNullOrWhiteSpace(Folder) || Folder.Length > 4096 || Folder.Contains('\\') || Folder.Contains("//") ||
             Folder.EnumerateRunes().Any(r => r == Rune.ReplacementChar || Rune.GetUnicodeCategory(r) is
                 UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) ||
@@ -29,8 +67,9 @@ public sealed record SftpSettings(string Folder = "~", bool PreferCurrent = true
 
     // A silent transfer must be confirmed again after an SSH endpoint edit.
     internal SftpSettings ForEdit(Profile original, Profile updated) =>
-        HideDialog && !original.SameTarget(updated)
-            ? this with { HideDialog = false } : this;
+        !original.SameTarget(updated)
+            ? this with { HideDialog = false, PathSync = PathSync is PathSyncMode.Both or PathSyncMode.SftpToSsh
+                ? PathSyncMode.SshToSftp : PathSync } : this;
 }
 
 public sealed record Profile(string Name, string Folder, ShellKind Kind, string Host = "",

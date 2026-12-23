@@ -85,6 +85,156 @@ internal static partial class Program
             "Folder removal or session edit did not persist correctly.");
     }
 
+    private static void SessionTreeMoves()
+    {
+        using var install = new Fixture();
+        string vault = Path.Combine(install.Root, "vault");
+        var store = new SessionStore(install.Root, false, vault);
+        store.Load();
+        var a = Saved with { Folder = "", Name = "A", Sftp = new("~/custom", HideDialog: true) };
+        var b = Saved with { Folder = "A", Name = "B" };
+        var c = Saved with { Folder = @"A\Sub", Name = "C" };
+        store.Import(new Catalog([a, b, c], []) { Folders = ["A", @"A\Sub", "B"] }, ImportMode.Add);
+        byte[] password = "tree-move-fixture"u8.ToArray();
+        c = store.SaveWithPassword(c, c, password);
+        Check(!File.ReadAllText(store.FilePath).Contains("TreeOrder"), "Legacy uncustomized order needs no extra metadata.");
+        store.MoveItems([a], new("", "A"));
+        store.MoveItems(["B"], new("", a));
+        store.Load();
+        Check(store.TreePosition("B") < store.TreePosition(a) && store.TreePosition(a) < store.TreePosition("A"),
+            "Session and folder with the same name have independent positions.");
+        store.MoveItems([b], new("A", @"A\Sub"));
+        store.MoveItems(["A"], new("B"));
+        store.Load();
+        b = b with { Folder = @"B\A" };
+        c = c with { Folder = @"B\A\Sub" };
+        Check(store.Profiles.Contains(a) && store.Profiles.Contains(b) && store.Profiles.Contains(c) &&
+            store.TreePosition(b) < store.TreePosition(c.Folder), "Folder move preserves subtree order and unrelated names.");
+        store.SaveFolder(@"B\A", "B", "Moved");
+        b = b with { Folder = @"B\Moved" };
+        c = c with { Folder = @"B\Moved\Sub" };
+        store.SaveSession(b, b with { Name = "Renamed" });
+        b = b with { Name = "Renamed" };
+        store.Load();
+        Check(store.TreePosition(b) < store.TreePosition(c.Folder), "Renames keep custom positions.");
+        store.MoveItems([a, c], new(b.Folder, b, true));
+        a = a with { Folder = b.Folder };
+        c = c with { Folder = b.Folder };
+        store.Load();
+        Check(store.Profiles.SequenceEqual([b, a, c]), "Multiple items moved after a sibling in display order.");
+        store.MoveItems([a], new("B"));
+        store.MoveItems([a with { Folder = "B" }], new(""));
+        store.Load();
+        Check(store.Profiles.Last() == a with { Folder = "" }, "Move to ancestor then root preserves session settings.");
+        Check(store.Profiles.Contains(c) && PasswordVault.Read(c, vault)!.SequenceEqual(password),
+            "Folder and multiple session moves keep the same credential usable.");
+        store.DeleteSession(b);
+        store.Load();
+        Check(store.TreePosition(b) == int.MaxValue, "Deletion prunes stored order.");
+    }
+
+    private static void SessionSorting()
+    {
+        using var install = new Fixture();
+        var store = new SessionStore(install.Root, false);
+        store.Load();
+        var labels = new[] { "10.0.0.2", "10.0.0.10", "10.0.0.100", "10.0.2.1", "10.0.10.1", "10.1.0.1", "10.10.0.1", "100.0.0.1" };
+        var sessions = labels.Reverse().Select(s => Saved with { Name = s, Folder = "운영" }).ToArray();
+        store.Import(new Catalog(sessions, []) { Folders = ["운영", @"운영\Web10", @"운영\Web2", "품질"] }, ImportMode.Add);
+        string[] Names() => store.SortSiblings("운영", store.Profiles, p => p).Select(p => p.Name).ToArray();
+        store.SortSessions("운영", SessionSort.Ascending);
+        store.Load();
+        Check(Names().SequenceEqual(labels) && store.SortMode("") == SessionSort.Custom &&
+            store.SortMode("품질") == SessionSort.Custom && store.SortMode(@"운영\Web2") == SessionSort.Custom &&
+            store.SortMode(null) == null, "Sort only immediate children and compare every IPv4 octet numerically.");
+        var children = store.Folders.Where(f => f.StartsWith(@"운영\")).Cast<object>().Concat(store.Profiles);
+        Check(store.SortSiblings("운영", children, item => item).Take(2).SequenceEqual(new object[] { @"운영\Web2", @"운영\Web10" }),
+            "Natural folder order before sessions.");
+        store.SortSessions(null, SessionSort.Descending);
+        store.Load();
+        Check(Names().SequenceEqual(labels.Reverse()) && store.SortMode(null) == SessionSort.Descending &&
+            store.SortMode("") == SessionSort.Descending && store.SortMode(@"운영\Web2") == SessionSort.Descending,
+            "Global sort replaces overrides, including root and nested folders.");
+        store.SortSessions(null, SessionSort.Ascending);
+        store.MoveItems([sessions[0]], new("운영", sessions[^1]));
+        store.Load();
+        Check(Names().SequenceEqual(labels.TakeLast(1).Concat(labels.SkipLast(1))) &&
+            store.SortMode("운영") == SessionSort.Custom && store.SortMode("품질") == SessionSort.Ascending,
+            "Dragging in a sorted folder starts from visible order, keeping other folders sorted.");
+        store.SortSessions("운영", SessionSort.External);
+        Check(Names().SequenceEqual(labels.Reverse()), "External import sequence retained after drag.");
+        store.SortSessions("운영", SessionSort.Custom);
+        Check(Names().SequenceEqual(labels.TakeLast(1).Concat(labels.SkipLast(1))), "Restore mixed manual order.");
+        store.SaveFolder("운영", "", "Production");
+        store.MoveItems(["Production"], new("품질"));
+        store.Load();
+        Check(store.SortMode(@"품질\Production") == SessionSort.Custom &&
+            store.SortMode("운영") == SessionSort.Ascending, "Sort overrides follow a folder rename and move.");
+        store.DeleteFolder(@"품질\Production");
+        Check(!File.ReadAllText(store.FilePath).Contains("Production"), "Deleted folders leave no sort metadata.");
+    }
+
+    private static void ExternalSorting()
+    {
+        using var install = new Fixture();
+        using var source = new Fixture();
+        var store = new SessionStore(install.Root, false);
+        store.Load();
+        var original = new[] { 54, 56, 55, 52, 51, 53 }.Select(n => $"172.16.104.{n}").ToArray();
+        foreach (var label in original) source.Add(@"운영\" + label, Session);
+        source.Add(@"운영\__FolderData__", "S:\"Session List\"=" + string.Join(':', original));
+        var manual = original.TakeLast(1).Concat(original.SkipLast(1)).ToArray();
+        foreach (var label in manual)
+        {
+            if (store.Folders.Count == 0) store.SaveFolder(null, "", "운영");
+            store.SaveSession(null, Saved with { Folder = "운영", Name = label });
+        }
+        var old = store.Profiles.ToArray();
+        string[] Names() => store.SortSiblings("운영", store.Profiles, p => p).Select(p => p.Name).ToArray();
+        Check(!store.HasExternalOrder, "Legacy configuration has no original INI sequence.");
+        ExpectStoreError(() => store.SortSessions("운영", SessionSort.External, new Catalog([], [])));
+        store.SortSessions("운영", SessionSort.External, Catalog.Load(source.Root));
+        store.Load();
+        Check(store.HasExternalOrder && Names().SequenceEqual(original) && old.SequenceEqual(store.Profiles),
+            "Read only the external order, without replacing saved endpoints or manual order.");
+        store.SortSessions("운영", SessionSort.Ascending);
+        Check(Names().SequenceEqual(original.Order()), "Sort production addresses from .51 through .56.");
+        store.SortSessions(null, SessionSort.Custom);
+        Check(Names().SequenceEqual(manual), "Manual sequence restored.");
+        store.Import(new Catalog(old.Reverse().ToArray(), []) { Folders = ["운영"] }, ImportMode.Add);
+        Check(Names().SequenceEqual(manual), "Refreshing INI metadata leaves manual order alone.");
+        store.SortSessions(null, SessionSort.External);
+        store.Load();
+        Check(Names().SequenceEqual(manual.Reverse()), "Add-only import refreshes source positions for known sessions.");
+    }
+
+    private static void InvalidTreeMoves()
+    {
+        using var install = new Fixture();
+        var store = new SessionStore(install.Root, false);
+        store.Load();
+        var a = Saved with { Folder = "A" };
+        var b = a with { Folder = "B", Name = a.Name.ToUpperInvariant() };
+        store.Import(new Catalog([a, b], []) { Folders = ["A", @"A\Sub", "B", @"B\sub"] }, ImportMode.Add);
+        var before = File.ReadAllBytes(store.FilePath);
+        ExpectStoreError(() => store.MoveItems(["A"], new(@"A\Sub")));
+        ExpectStoreError(() => store.MoveItems(["A"], new("A")));
+        ExpectStoreError(() => store.MoveItems([@"A\Sub"], new("B")));
+        ExpectStoreError(() => store.MoveItems([a], new("B")));
+        ExpectStoreError(() => store.MoveItems([a, b], new("")));
+        ExpectStoreError(() => store.MoveItems([a], new("A", a)));
+        ExpectStoreError(() => store.MoveItems([a], new("", b)));
+        ExpectStoreError(() => store.MoveItems([a with { Host = "stale.invalid" }], new("")));
+        Check(before.SequenceEqual(File.ReadAllBytes(store.FilePath)), "Rejected drops changed saved data.");
+        var other = new SessionStore(install.Root, false);
+        other.Load();
+        other.SaveFolder(null, "", "Other");
+        ExpectStoreError(() => store.MoveItems([a], new("")));
+        Check(store.Profiles.Contains(a) && store.TreePosition(a) == int.MaxValue, "Stale drop changed memory.");
+        store.Load();
+        Check(store.Folders.Contains("Other") && store.Profiles.Contains(a), "Stale drop overwrote another window.");
+    }
+
     private static void ExpectStoreError(Action operation)
     {
         try { operation(); }

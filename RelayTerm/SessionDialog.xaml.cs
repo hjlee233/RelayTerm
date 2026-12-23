@@ -29,9 +29,10 @@ internal partial class SessionDialog : Window
     private (string Name, string Parent)? folderResult;
 
     public static Profile? EditSession(Window owner, SessionStore store,
-        string parent, Profile? original, out bool connect)
+        string parent, Profile? original, out bool connect, bool showBookmarks = false)
     {
         var dialog = new SessionDialog(owner, store.Folders, parent, original, false, null) { editStore = store };
+        if (showBookmarks) dialog.BookmarkTab.IsSelected = true;
         connect = false;
         try
         {
@@ -82,6 +83,7 @@ internal partial class SessionDialog : Window
             Width = Math.Min(584, SystemParameters.WorkArea.Width);
             Height = Math.Min(580, MaxHeight);
             Sftp.LoadSettings(original?.Sftp ?? new SftpSettings());
+            Bookmarks.LoadItems(original?.Sftp.Bookmarks ?? []);
             ItemName.Text = original?.Name ?? "";
             Host.Text = original?.Host ?? "";
             Port.Text = (original?.Port ?? 22).ToString(CultureInfo.InvariantCulture);
@@ -113,7 +115,11 @@ internal partial class SessionDialog : Window
                 box.TextChanged += (_, _) => UpdateHint();
             UpdateAuth();
         }
-        Loaded += (_, _) => { ItemName.Focus(); ItemName.SelectAll(); };
+        Loaded += (_, _) =>
+        {
+            if (BookmarkTab.IsSelected) Bookmarks.FocusList();
+            else { ItemName.Focus(); ItemName.SelectAll(); }
+        };
     }
 
     private AuthMode Authentication => AuthChoice.SelectedItem == ByPassword ? AuthMode.Password
@@ -284,7 +290,7 @@ internal partial class SessionDialog : Window
                 return;
             }
             SftpSettings transfer;
-            try { transfer = Sftp.ReadSettings(); }
+            try { transfer = Sftp.ReadSettings() with { Bookmarks = Bookmarks.Snapshot() }; }
             catch (ArgumentException ex)
             {
                 Reject(Sftp.InvalidField(ex), ex.Message);

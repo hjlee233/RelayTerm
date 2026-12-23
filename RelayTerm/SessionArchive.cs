@@ -10,9 +10,11 @@ internal sealed record ArchiveSession(string Name, string Folder, string Host, i
 
 internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Sessions, byte[][] Keys) : IDisposable
 {
-    // Both versions: magic, mode, payload length (little endian), then either
+    // All versions: magic, mode, payload length (little endian), then either
     // SHA-256 checksum + public payload, or salt + nonce + GCM tag + ciphertext.
     // v2 adds non-secret SFTP settings before each session's password blob.
+    // Keep writing v2 for sessions without navigation preferences.
+    private static ReadOnlySpan<byte> NavigationMagic => "RLYTERM3"u8;
     private static ReadOnlySpan<byte> Magic => "RLYTERM2"u8;
     private static ReadOnlySpan<byte> LegacyMagic => "RLYTERM1"u8;
     private const int Header = 13, Salt = 16, Nonce = 12, Tag = 16, Checksum = 32;
@@ -23,6 +25,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
     private bool disposed;
+    internal bool HasNavigationFields { get; private init; } = true;
 
     private static int Prefix(bool encrypted) => Header + (encrypted ? Salt + Nonce + Tag : Checksum);
 
@@ -38,17 +41,18 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         if (passphrase is { Length: 0 } || (!encrypted && (Keys.Length != 0 || Sessions.Any(s => s.Password != null))))
             throw new CryptographicException("비밀번호나 개인 키를 저장하려면 내보내기 암호를 입력하세요.");
 
-        int length = Measure();
+        bool navigation = Sessions.Any(s => s.Sftp?.HasNavigation == true);
+        int length = Measure(navigation);
         int prefix = Prefix(encrypted);
         if (length > MaxFile - prefix) throw new InvalidDataException("내보내기 파일은 64 MiB를 초과할 수 없습니다.");
         var file = new byte[prefix + length];
         byte[] payload = encrypted ? new byte[length] : file;
         try
         {
-            Magic.CopyTo(file);
+            (navigation ? NavigationMagic : Magic).CopyTo(file);
             file[8] = encrypted ? (byte)1 : (byte)0;
             BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(9), length);
-            WritePayload(payload, encrypted ? 0 : prefix, encrypted);
+            WritePayload(payload, encrypted ? 0 : prefix, encrypted, navigation);
             if (encrypted)
             {
                 RandomNumberGenerator.Fill(file.AsSpan(Header, Salt + Nonce));
@@ -97,7 +101,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
             else if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file.AsSpan(prefix)),
                          file.AsSpan(Header, Checksum)))
                 throw new InvalidDataException("세션 파일이 손상되었습니다.");
-            return ReadPayload(payload, encrypted ? 0 : prefix, encrypted, header[..8].SequenceEqual(Magic));
+            return ReadPayload(payload, encrypted ? 0 : prefix, encrypted, header[7] - '0');
         }
         finally
         {
@@ -112,7 +116,8 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         if (size is < Header or > MaxFile)
             throw new InvalidDataException("세션 파일의 크기가 잘못되었습니다. 최대 64 MiB까지 지원합니다.");
         input.ReadExactly(header);
-        if ((!header[..8].SequenceEqual(Magic) && !header[..8].SequenceEqual(LegacyMagic)) || header[8] > 1)
+        if ((!header[..8].SequenceEqual(Magic) && !header[..8].SequenceEqual(LegacyMagic) &&
+            !header[..8].SequenceEqual(NavigationMagic)) || header[8] > 1)
             throw new InvalidDataException("지원하지 않는 RelayTerm 세션 파일입니다.");
         bool encrypted = header[8] == 1;
         int length = BinaryPrimitives.ReadInt32LittleEndian(header[9..]);
@@ -188,7 +193,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
     }
 
     // Measure before allocating. Fixed-size buffers avoid untracked plaintext copies on growth.
-    private int Measure()
+    private int Measure(bool navigation)
     {
         Bound(Folders.Length, MaxItems);
         Bound(Sessions.Length, MaxItems);
@@ -206,6 +211,11 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
             var settings = s.Sftp ?? new SftpSettings();
             settings.Validate();
             bytes += TextSize(settings.Folder) + TextSize(settings.User) + 8;
+            if (navigation)
+            {
+                bytes += 8;
+                foreach (var mark in settings.Bookmarks) bytes += TextSize(mark.Name) + TextSize(mark.Path);
+            }
             CheckSession(s.Name, s.Folder, s.Port, s.Auth, s.KeyIndex ?? -1, Keys.Length);
             if (s.KeyIndex < 0) throw new InvalidDataException("잘못된 개인 키 참조입니다.");
             if (s.Password != null) bytes += Bound(s.Password.Length, MaxPassword, 1);
@@ -214,7 +224,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         return (int)Math.Min(bytes, MaxFile);
     }
 
-    private void WritePayload(byte[] data, int pos, bool encrypted)
+    private void WritePayload(byte[] data, int pos, bool encrypted, bool navigation)
     {
         void Number(int value)
         {
@@ -249,13 +259,19 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
             Number((int)settings.Conflict);
             Number((settings.PreferCurrent ? 1 : 0) | (settings.HideDialog ? 2 : 0) |
                 (settings.KeepAlive ? 4 : 0) | (settings.UseSshAuth ? 8 : 0));
+            if (navigation)
+            {
+                Number((int)settings.PathSync);
+                Number(settings.Bookmarks.Length);
+                foreach (var mark in settings.Bookmarks) { Text(mark.Name); Text(mark.Path); }
+            }
             Blob(s.Password);
         }
         foreach (var key in Keys) Blob(key);
         if (pos != data.Length) throw new InvalidDataException("내보내기 도중 데이터가 변경되었습니다.");
     }
 
-    private static SessionArchive ReadPayload(byte[] data, int pos, bool encrypted, bool hasSftp)
+    private static SessionArchive ReadPayload(byte[] data, int pos, bool encrypted, int version)
     {
         ReadOnlySpan<byte> Take(int count)
         {
@@ -273,6 +289,13 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
             int flags = Bound(Number(), 15);
             var settings = new SftpSettings(folder, (flags & 1) != 0, (flags & 2) != 0,
                 (flags & 4) != 0, (flags & 8) != 0, conflict, user);
+            if (version >= 3)
+            {
+                var mode = (PathSyncMode)Number();
+                var marks = new SftpBookmark[Bound(Number(), SftpBookmark.Limit)];
+                for (int i = 0; i < marks.Length; i++) marks[i] = new(Text(), Text());
+                settings = settings with { PathSync = mode, Bookmarks = marks };
+            }
             try { settings.Validate(); }
             catch (ArgumentException ex) { throw new InvalidDataException("잘못된 SFTP 설정입니다.", ex); }
             return settings;
@@ -280,7 +303,8 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
         int folders = Bound(Number(), MaxItems);
         int sessions = Bound(Number(), MaxItems);
         int keys = Bound(Number(), encrypted ? MaxKeys : 0);
-        var archive = new SessionArchive(new string[folders], new ArchiveSession[sessions], new byte[keys][]);
+        var archive = new SessionArchive(new string[folders], new ArchiveSession[sessions], new byte[keys][])
+            { HasNavigationFields = version >= 3 };
         try
         {
             for (int i = 0; i < folders; ++i)
@@ -295,7 +319,7 @@ internal sealed record SessionArchive(string[] Folders, ArchiveSession[] Session
                 var auth = (AuthMode)Number();
                 int index = Number();
                 CheckSession(name, folder, port, auth, index, keys);
-                var settings = hasSftp ? ReadSettings() : null;
+                var settings = version >= 2 ? ReadSettings() : null;
                 int length = Number();
                 byte[]? password = length == -1 ? null : Take(Bound(length, encrypted ? MaxPassword : 0, 1)).ToArray();
                 archive.Sessions[i] = new ArchiveSession(name, folder, host, port, user, auth, password,

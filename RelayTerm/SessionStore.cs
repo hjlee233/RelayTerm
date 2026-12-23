@@ -45,7 +45,9 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
     private sealed record Entry(string Name, string Folder, string Host, int Port, string User, string? Key,
         AuthMode? Auth = null, Guid? CredentialId = null, SftpSettings? Sftp = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CredentialOwner = null);
-    private sealed record Document(int Version, string[] Folders, Entry[] Sessions);
+    private sealed record Document(int Version, string[] Folders, Entry[] Sessions,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? TreeOrder = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TreeSorting? Sorting = null);
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private readonly string root = Path.GetFullPath(configRoot);
     // A location hint, never an authorization check. The vault remains bound to
@@ -92,6 +94,8 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             Validate(doc.Folders, profiles);
             Folders = doc.Folders;
             Profiles = profiles;
+            var validKeys = Folders.Cast<object>().Concat(Profiles).Select(TreeKeyOf).ToHashSet(Names);
+            SetTreeOrder(doc with { Sorting = doc.Sorting?.Normalize(Folders, validKeys) });
             Warnings = [];
             originalText = contents;
             ready = true;
@@ -105,7 +109,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         // Ordinary startup creates an empty store. Only an explicit source can seed it.
         var seed = sourceRoot == null ? new Catalog([], []) : ReadImport(sourceRoot);
         originalText = null;
-        Commit(seed.Folders, seed.Profiles, initial: true);
+        Commit(seed.Folders, seed.Profiles, initial: true, sort: TreeSorting.Empty.WithSource(seed));
         Warnings = seed.Warnings;
     }
 
@@ -226,13 +230,17 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         }
     }
 
-    private void Commit(IReadOnlyList<string> folders, IReadOnlyList<Profile> profiles, bool initial = false, string? backup = null)
+    private void Commit(IReadOnlyList<string> folders, IReadOnlyList<Profile> profiles, bool initial = false,
+        string? backup = null, IEnumerable<string>? order = null, TreeSorting? sort = null)
     {
         if (!initial && !ready) throw new InvalidOperationException("설정을 새로 고친 후 다시 시도하세요.");
         Validate(folders, profiles);
+        var validKeys = folders.Cast<object>().Concat(profiles).Select(TreeKeyOf).ToHashSet(Names);
+        var keys = (order ?? treeOrder.Keys).Intersect(validKeys, Names).ToArray();
         var doc = new Document(1, folders.ToArray(), profiles.Select(p =>
             new Entry(p.Name, p.Folder, p.Host, p.Port, p.User, StoredKey(p.Identity), p.Auth, p.CredentialId, p.Sftp,
-                p.CredentialId is Guid id && !foreignCredentials.Contains(id) ? credentialOwner : null)).ToArray());
+                p.CredentialId is Guid id && !foreignCredentials.Contains(id) ? credentialOwner : null)).ToArray(),
+            keys.Length == 0 ? null : keys, (sort ?? sorting).Normalize(folders, validKeys));
         string text = JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true });
         // Serialize writers across app instances, then reject any stale in-memory view.
         using var guard = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
@@ -256,6 +264,7 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
         var previous = Profiles;
         Profiles = profiles.ToArray();
         Folders = doc.Folders;
+        SetTreeOrder(doc);
         originalText = text;
         ready = true;
         foreach (var old in previous.Where(p => p.CredentialId != null))
@@ -357,7 +366,14 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             if (index < 0) throw new InvalidOperationException("대상 세션이 없습니다.");
             next[index] = updated with { Sftp = updated.Sftp.ForEdit(original, updated) };
         }
-        Commit(Folders, next);
+        if (original == null || TreeKeyOf(original) == TreeKeyOf(updated)) Commit(Folders, next);
+        else
+        {
+            string from = TreeKeyOf(original), to = TreeKeyOf(updated);
+            string Rename(string key) => Names.Equals(key, from) ? to : key;
+            Commit(Folders, next, order: treeOrder.Keys.Select(Rename),
+                sort: sorting with { External = sorting.External.Select(Rename).ToArray() });
+        }
     }
 
     public void DeleteSession(Profile profile)
@@ -383,7 +399,9 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
             var from = Canonical(originalPath);
             if (from == "" || Under(parentPath, from)) throw new ArgumentException("폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.");
             string Move(string value) => Under(value, from) ? path + value[from.Length..] : value;
-            Commit(Folders.Select(Move).ToArray(), Profiles.Select(p => p with { Folder = Move(p.Folder) }).ToArray());
+            Commit(Folders.Select(Move).ToArray(), Profiles.Select(p => p with { Folder = Move(p.Folder) }).ToArray(),
+                order: treeOrder.Keys.Select(k => k.StartsWith(from + @"\", StringComparison.OrdinalIgnoreCase)
+                    ? path + k[from.Length..] : k), sort: sorting.RenameFolder(from, path));
         }
         return path;
     }
@@ -436,7 +454,8 @@ internal sealed partial class SessionStore(string configRoot, bool portable, str
                     : p;
             }
         }
-        Commit(folders, profiles, backup: "import");
+        Commit(folders, profiles, backup: "import", order: mode == ImportMode.Replace ? [] : null,
+            sort: (mode == ImportMode.Replace ? TreeSorting.Empty : sorting).WithSource(incoming));
         Warnings = incoming.Warnings;
     }
 }

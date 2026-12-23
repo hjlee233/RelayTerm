@@ -7,6 +7,7 @@ internal static partial class TabTests
     private sealed class TestBrowserFiles : IBrowserFiles
     {
         internal bool Ended, Block;
+        internal string Denied;
         internal readonly List<string> Requests = [];
         internal string[] Downloads;
         internal readonly List<(string Directory, string[] Names)> Uploaded = [];
@@ -70,6 +71,7 @@ internal static partial class TabTests
         {
             Requests.Add(path);
             if (path == "/slow") await Wait.Task; // Deliberately finish after a later change.
+            if (path == Denied) throw new Renci.SshNet.Common.SftpPermissionDeniedException("Permission denied");
             if (path == "/missing") throw new InvalidOperationException("폴더가 없습니다.");
             if (path == "~") path = "/home/lab";
             if (Editable != null) return new(path, "lab", Editable.ToArray());
@@ -143,7 +145,7 @@ internal static partial class TabTests
         Check(page.Download.IsEnabled && page.Count.Text.Contains("2개"), "File browser multi-selection enables download");
         var side = Find<Grid>("SidePanel");
         var theme = ThemeManager.Current;
-        foreach (var choice in new[] { "Enterprise", "Matrix", "Cyberpunk" })
+        foreach (var choice in new[] { "Enterprise", "Matrix", "Cyberpunk", "Jarvis" })
         {
             ThemeManager.Apply((UiTheme)ThemeItem(choice).Tag);
             await Task.Delay(70);
@@ -158,13 +160,11 @@ internal static partial class TabTests
         await Until(() => page.PathBox.Text == "/home/lab/Downloads", "follows the active shell automatically");
         Click(page.UpButton);
         Check(page.PathBox.Text == "/home/lab", "File browser parent navigation");
-        page.Follow.IsChecked = false;
-        page.Follow.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        page.ApplyNavigation(ssh with { Sftp = ssh.Sftp with { PathSync = PathSyncMode.Off } });
         Report(0, "/srv/a");
         await Task.Delay(450);
         Check(page.PathBox.Text == "/home/lab", "File browser follow switch pauses navigation");
-        page.Follow.IsChecked = true;
-        page.Follow.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        page.ApplyNavigation(ssh);
         await Until(() => page.PathBox.Text == "/srv/a", "resumes after follow is enabled");
         Report(0, "/slow");
         await Until(() => test[0].Requests.Last() == "/slow", "starts delayed listing");

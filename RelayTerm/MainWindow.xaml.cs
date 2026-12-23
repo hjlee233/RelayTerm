@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         themeCatalog = ReadThemes();
         ThemeManager.Apply(themeCatalog.Find(ThemeManager.Load(store.FilePath)));
         InitializeComponent();
+        EnableSessionDrag();
         BuildThemeMenu();
         MarkTheme();
         ApplyInputSettings(InputSettings.Load(store.FilePath));
@@ -140,6 +141,11 @@ public partial class MainWindow : Window
     private void HandleKeys(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (sessionDrag != null)
+        {
+            CancelSessionDrag();
+            if (key == Key.Escape) { e.Handled = true; return; }
+        }
         var modifiers = Keyboard.Modifiers;
         if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase && InputChord.From(key, modifiers).IsTextEditing())
             return;

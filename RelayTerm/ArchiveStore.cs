@@ -116,6 +116,8 @@ internal sealed partial class SessionStore
                 var previous = found && prior.Profile.SameTarget(p) ? prior.Profile : null;
                 var entry = archive.Sessions[i];
                 if (entry.Sftp == null && previous != null) p = p with { Sftp = previous.Sftp };
+                else if (!archive.HasNavigationFields && previous != null)
+                    p = p with { Sftp = p.Sftp.WithNavigation(previous.Sftp) };
                 if (found && previous == null) p = p with { Sftp = p.Sftp.ForEdit(prior.Profile, p) };
                 if (entry.KeyIndex is int index)
                 {
@@ -138,7 +140,8 @@ internal sealed partial class SessionStore
                 if (found && mode == ImportMode.Update) next[prior.Index] = p;
                 else next.Add(p);
             }
-            Commit(folders, next, backup: "archive");
+            Commit(folders, next, backup: "archive", order: mode == ImportMode.Replace ? [] : null,
+                sort: mode == ImportMode.Replace ? TreeSorting.Empty : null);
         }
         catch
         {

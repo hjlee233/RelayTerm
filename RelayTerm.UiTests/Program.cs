@@ -552,6 +552,7 @@ internal static partial class TabTests
         var file = (string)store.GetType().GetProperty("FilePath").GetValue(store);
         Check(Path.GetDirectoryName(file) == Path.Combine(AppContext.BaseDirectory, "Config"),
             "theme settings use test config");
+        CheckSessionDrag((SessionStore)store);
         CheckSessionMenus(store, file);
         var profiles = new[] { new Profile("a", "Lab", ShellKind.Cmd), new Profile("b", @"Lab\Sub", ShellKind.Cmd),
             new Profile("c", "Lab", ShellKind.Cmd), new Profile("d", "Lab", ShellKind.Cmd),
@@ -680,6 +681,7 @@ internal static partial class TabTests
         await CheckReconnect(profiles[0], profiles[1]);
         await CheckMenuAvailability(profiles[0], profiles[1]);
         await CheckDirectoryFollower();
+        await CheckBrowserNavigation();
         await CheckBrowserLogin();
         await CheckFileBrowser(profiles[0], profiles[1]);
 

@@ -21,6 +21,13 @@
    <Setter Property="Padding" Value="6,4"/>
    <Setter Property="Width" Value="29"/>
   </Style>
+  <ControlTemplate x:Key="BookmarkMenu" TargetType="ContextMenu">
+   <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="3">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+    </ScrollViewer>
+   </Border>
+  </ControlTemplate>
   </ResourceDictionary>
  </UserControl.Resources>
  <Grid>
@@ -32,17 +39,20 @@
    <Button DockPanel.Dock="Right" x:Name="RefreshButton" ToolTip="새로 고침 (F5)" AutomationProperties.Name="새로 고침" Content="&#xE72C;" Style="{StaticResource Nav}" Click="RefreshClick"/>
    <Button DockPanel.Dock="Right" x:Name="HomeButton" ToolTip="SFTP 홈" AutomationProperties.Name="홈" Content="&#xE80F;" Style="{StaticResource Nav}" Click="HomeClick"/>
    <Button DockPanel.Dock="Right" x:Name="UpButton" ToolTip="상위 폴더 (Alt+↑) · 여기에 놓아 이동" AutomationProperties.Name="상위 폴더" Content="&#xE74A;" Style="{StaticResource Nav}" Click="ParentClick"/>
-   <TextBlock x:Name="TabLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="3,0"/>
+   <Button x:Name="BookmarkButton" HorizontalAlignment="Left" Padding="5,2" Click="OpenBookmarks"
+           Foreground="{DynamicResource Link}" FontWeight="SemiBold" Content="★  북마크  ▾" AutomationProperties.Name="북마크 메뉴"/>
   </DockPanel>
   <Border Grid.Row="1" Style="{StaticResource Field}" Padding="6,0,1,0" Margin="8,0">
    <DockPanel>
     <Button DockPanel.Dock="Right" Content="&#xE72A;" ToolTip="입력한 폴더로 이동 (Enter)" AutomationProperties.Name="경로 이동" Style="{StaticResource Nav}" Click="GoClick" x:Name="GoButton"/>
+    <Button DockPanel.Dock="Right" x:Name="Star" Padding="4,0" FontSize="18" Width="28" Click="EditBookmark"
+            Foreground="{DynamicResource Folder}" Content="☆" AutomationProperties.Name="현재 폴더 북마크"/>
     <TextBox x:Name="PathBox" FontFamily="Cascadia Mono, Consolas, Malgun Gothic" ToolTip="절대 경로 또는 ~/하위 폴더를 입력하세요." AutomationProperties.Name="서버 경로" KeyDown="PathKey"/>
    </DockPanel>
   </Border>
   <DockPanel Grid.Row="2" Margin="10,0,6,0">
-   <Button x:Name="SyncNow" DockPanel.Dock="Right" Foreground="{DynamicResource Link}" Padding="4,3" Content="현재 경로" FontSize="12" Click="SyncClick" ToolTip="이 탭의 터미널 경로 다시 확인"/>
-   <CheckBox x:Name="Follow" Content="터미널 경로 따라가기" IsChecked="True" Click="FollowClick" FontSize="12" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" VerticalContentAlignment="Center"/>
+   <Button x:Name="SyncNow" DockPanel.Dock="Right" Foreground="{DynamicResource Link}" Padding="4,3" Content="현재 경로 ▾" FontSize="12" Click="SyncClick" ToolTip="동기화 설정을 바꾸지 않고 한 번만 이동"/>
+   <Button x:Name="Follow" HorizontalAlignment="Left" Padding="4,3" FontSize="12" Click="FollowClick" AutomationProperties.Name="경로 동기화 모드"/>
   </DockPanel>
   <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,1">
    <Grid x:Name="DropArea" Background="Transparent">

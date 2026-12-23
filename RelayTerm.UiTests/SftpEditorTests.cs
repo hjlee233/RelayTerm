@@ -27,7 +27,7 @@ internal static partial class TabTests
                 var tabs = (TabControl)dialog.FindName("SettingsTabs");
                 var ssh = (TabItem)dialog.FindName("SshTab");
                 var choice = (TabItem)dialog.FindName("SftpTab");
-                Check(tabs.Items.Count == 2 && tabs.Items[0] == ssh && tabs.Items[1] == choice &&
+                Check(tabs.Items.Count == (multiple ? 2 : 3) && tabs.Items[0] == ssh && tabs.Items[1] == choice &&
                     ssh.IsSelected && tabs.SelectedItem == ssh, dialog.Title + " starts on the SSH settings tab");
                 choice.IsSelected = true;
                 if (multiple)
@@ -54,6 +54,18 @@ internal static partial class TabTests
                 Check(Control<TextBlock>("OverwriteHint").Visibility == Visibility.Visible &&
                     Control<StackPanel>("SeparateAccount").Visibility == Visibility.Collapsed,
                     dialog.Title + " warns on overwrite and switches authentication");
+                var session = (SessionDialog)dialog;
+                Control<ComboBox>("SyncMode").SelectedIndex = 2;
+                Check(session.Sftp.ReadSettings().PathSync == PathSyncMode.Both, "SFTP editor reads both directions");
+                session.BookmarkTab.IsSelected = true;
+                var marks = session.Bookmarks;
+                marks.LoadItems([new("첫 번째", "/one"), new("두 번째", "/two")]);
+                marks.Down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(marks.Snapshot().Select(b => b.Path).SequenceEqual(new[] { "/two", "/one" }) &&
+                    marks.Up.IsEnabled && !marks.Down.IsEnabled, "Bookmark editor reorders and keeps selection");
+                marks.Remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(marks.Snapshot().Single().Path == "/two" && sample.Sftp.Bookmarks.Length == 0,
+                    "Bookmark editor deletes from draft only");
             }
         }
         finally { single.Close(); batch.Close(); }

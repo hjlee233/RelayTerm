@@ -154,6 +154,9 @@
                   <TabItem x:Name="SftpTab" Header="SFTP 설정">
                     <local:SftpEditor x:Name="Sftp"/>
                   </TabItem>
+                  <TabItem x:Name="BookmarkTab" Header="북마크">
+                    <local:BookmarkEditor x:Name="Bookmarks"/>
+                  </TabItem>
                 </TabControl>
             </StackPanel>
         </ScrollViewer>

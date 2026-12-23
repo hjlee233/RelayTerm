@@ -162,7 +162,13 @@
          </Grid>
         </DockPanel>
       </Border>
+      <Border x:Name="SessionRootDrop" Grid.Row="1" Margin="9,0" Background="{DynamicResource FieldBackground}" CornerRadius="{DynamicResource Round}" BorderBrush="{DynamicResource Link}" BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False">
+       <TextBlock Text="↑  최상위로 이동" HorizontalAlignment="Center" Foreground="{DynamicResource Link}"/>
+      </Border>
       <TreeView x:Name="Sessions" Background="{DynamicResource Surface}" FontFamily="{DynamicResource TreeFont}" FontSize="14" Grid.Row="2" BorderThickness="0" Margin="0,8,0,4" Foreground="{DynamicResource Ink}" KeyDown="TreeKey" SelectedItemChanged="SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+      <Canvas Grid.Row="2" Margin="0,8,0,4" IsHitTestVisible="False" ClipToBounds="True">
+       <Border x:Name="SessionDropMark" Visibility="Collapsed" BorderBrush="{DynamicResource Link}" BorderThickness="2" CornerRadius="{DynamicResource Round}"/>
+      </Canvas>
       <TextBlock Grid.Row="2" x:Name="EmptyList" IsHitTestVisible="False" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Mute}"/>
       <DockPanel Grid.Row="3" Margin="7,2">
        <Button DockPanel.Dock="Right" x:Name="ConnectSelection" Content="연결" Style="{StaticResource Accent}" Margin="4,0,0,0" Padding="9,4"

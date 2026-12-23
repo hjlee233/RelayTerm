@@ -22,7 +22,7 @@ internal partial class SftpBrowserPane
         // including its account, until the dialog and operation have both finished.
         RemoteEntry[] targets = action == RemoteAction.Create ? [] :
             Files.SelectedItems.Cast<Row>().Select(row => row.Entry).ToArray();
-        string server = $"{TabLabel.Text}   ·   {listedUser}@{Profile.Host}:{Profile.Port}";
+        string server = $"{tabLabel}   ·   {listedUser}@{Profile.Host}:{Profile.Port}";
         string name;
         choosingTarget = true;
         try

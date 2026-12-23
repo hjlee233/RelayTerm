@@ -112,6 +112,26 @@ public partial class MainWindow
         browser.Dispose();
     }
 
+    private void SaveBrowserPreferences(Tab tab, SftpBrowserPane pane, SftpSettings settings)
+    {
+        if (tab != active || tab.Browser != pane || tab.Profile != pane.Profile || !tab.Terminal.IsRunning) return;
+        if (tab.StoredProfile is { } stored && stored.SameTarget(tab.Profile))
+        {
+            if (tabs.Any(t => t.StoredProfile == stored && uploads.ContainsKey(t)))
+                throw new InvalidOperationException("업로드를 마친 뒤 설정을 변경하세요.");
+            var updated = store.SaveSftp(stored, stored.Sftp.WithNavigation(settings));
+            SyncSessionRow(stored, updated);
+            foreach (var other in tabs.Where(t => t.StoredProfile == stored))
+            {
+                other.StoredProfile = updated;
+                if (other.Profile.SameTarget(updated))
+                    other.Profile = other.Profile with { Sftp = other.Profile.Sftp.WithNavigation(settings) };
+            }
+        }
+        else tab.Profile = tab.Profile with { Sftp = settings };
+        UpdateBrowser();
+    }
+
     private void UpdateBrowser()
     {
         bool files = FileView.IsChecked == true;
@@ -122,6 +142,10 @@ public partial class MainWindow
         foreach (var tab in tabs)
         {
             if (tab.Browser is not { } browser) continue;
+            // Changing a bookmark or sync mode must not reconnect or lose the current directory.
+            if (browser.Profile != tab.Profile && browser.Profile with
+                { Sftp = browser.Profile.Sftp.WithNavigation(tab.Profile.Sftp) } == tab.Profile)
+                browser.ApplyNavigation(tab.Profile);
             if (!browser.Transferring && (browser.Profile != tab.Profile ||
                 (tab != selected && !tab.Profile.Sftp.KeepAlive))) CloseBrowser(tab);
         }
@@ -137,8 +161,17 @@ public partial class MainWindow
             var profile = selected.Profile;
             var remote = new BrowserFiles(this, profile, selected.Transfer,
                 (algorithm, fingerprint) => VerifyServer(selected, profile, algorithm, fingerprint));
-            selected.Browser = new SftpBrowserPane(selected.Name, selected.Terminal, profile, remote);
-            selected.Browser.MayWrite = () => selected == active && selected.Profile == profile && CanUpload(selected);
+            var pane = selected.Browser = new SftpBrowserPane(selected.Name, selected.Terminal, profile, remote);
+            pane.CurrentTab = () => selected == active && selected.Browser == pane && BrowserHost.Content == pane &&
+                selected.Profile == pane.Profile && selected.Terminal.IsRunning && !closingTabs;
+            pane.MayWrite = () => pane.CurrentTab() && CanUpload(selected);
+            pane.SaveNavigation = settings => SaveBrowserPreferences(selected, pane, settings);
+            if (selected.StoredProfile?.SameTarget(profile) == true)
+                pane.ManageBookmarks = () =>
+                {
+                    if (pane.CurrentTab() && selected.StoredProfile is { } saved)
+                        EditProfile(saved, saved.Folder, showBookmarks: true);
+                };
             selected.Browser.TransferStateChanged += (pane, message) =>
             {
                 if (pane.Transferring) browserTransfers.Add(pane);

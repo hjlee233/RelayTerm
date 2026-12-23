@@ -133,6 +133,88 @@ internal static partial class Program
         }
     }
 
+    private static SftpSettings NavigationSettings => new()
+    {
+        PathSync = PathSyncMode.Both,
+        Bookmarks = [new("로그", "/app/logs"), new("배포", "/srv/it's here"), new("루트", "/")]
+    };
+
+    private static void BookmarkPersistence()
+    {
+        using var dir = new Fixture();
+        var store = ArchiveStoreFor(dir);
+        var p = Saved with { Folder = "", Sftp = NavigationSettings };
+        store.SaveSession(null, p);
+        var other = p with { Name = "second", Sftp = new() };
+        store.SaveSession(null, other);
+        store.SaveFolder(null, "", "prod");
+        store.MoveItems([p], new("prod"));
+        store = ArchiveStoreFor(dir);
+        Check(store.Profiles.Single(x => x.Name == p.Name).Sftp == NavigationSettings &&
+            store.Profiles.Contains(other), "Navigation isolated by session, including after move and reload.");
+        var moved = p with { Folder = "prod" };
+        var prior = File.ReadAllBytes(store.FilePath);
+        foreach (var path in new[] { "../etc", "/a/../b", "/a\nb", "/abc/", "/a\u202eb" })
+            ExpectStoreError(() => store.SaveSftp(moved, NavigationSettings with { Bookmarks = [new("test", path)] }));
+        ExpectStoreError(() => store.SaveSftp(moved, NavigationSettings with { Bookmarks = [new("a", "/a"), new("b", "/a")] }));
+        ExpectStoreError(() => store.SaveSftp(moved, NavigationSettings with { PathSync = (PathSyncMode)10 }));
+        Check(File.ReadAllBytes(store.FilePath).SequenceEqual(prior), "Invalid bookmarks cannot alter the document.");
+        var updated = moved with { Host = "changed.invalid" };
+        store.SaveSession(moved, updated);
+        Check(store.Profiles.Single(x => x.Name == p.Name).Sftp.PathSync == PathSyncMode.SshToSftp,
+            "Endpoint change requires opt-in before sending cd.");
+    }
+
+    private static void BookmarkArchive()
+    {
+        using var dir = new Fixture();
+        var store = ArchiveStoreFor(dir);
+        var p = Saved with { Folder = "", Sftp = NavigationSettings };
+        store.SaveSession(null, p);
+        using var export = store.CreateArchive([p], [], false, false);
+        var file = Path.Combine(dir.Root, "navigation.relayterm");
+        foreach (var pass in new byte[]?[] { null, "test-export-passphrase"u8.ToArray() })
+        {
+            export.Save(file, pass);
+            Check(File.ReadAllBytes(file).AsSpan().StartsWith("RLYTERM3"u8), "Expected v3 navigation data.");
+            using var imported = SessionArchive.Load(file, pass);
+            using var copy = new Fixture();
+            ArchiveStoreFor(copy).RestoreArchive(imported, ImportMode.Add);
+            Check(ArchiveStoreFor(copy).Profiles.Single() == p, "Bookmark order and sync mode round trip.");
+        }
+        using var old = new SessionArchive([], [new(p.Name, "", p.Host, p.Port, p.User, p.Auth, null, null, new())], []);
+        old.Save(file, null);
+        using var legacy = SessionArchive.Load(file, null);
+        store.RestoreArchive(legacy, ImportMode.Update);
+        Check(store.Profiles.Single() == p, "Matching older exports preserve existing navigation metadata.");
+    }
+
+    private static void ShellReadiness()
+    {
+        var dir = new RemoteDirectory();
+        dir.Observe("\x1b]7;file://host/app\a");
+        Check(!dir.ShellState.Ready, "A path is not a prompt.");
+        dir.Observe("\x1b]133;A\a\x1b]133;B");
+        Check(!dir.ShellState.Ready, "A truncated marker must not authorize input.");
+        dir.Observe("ogus\a");
+        Check(!dir.ShellState.Ready, "Malformed prompt marker.");
+        dir.Observe("\x1b]13");
+        dir.Observe("3;A\a$ \x1b]133;B\a");
+        Check(dir.ShellState.Ready && dir.Current == "/app", "Split shell prompt markers preserve cwd.");
+        dir.ObserveInput("draft");
+        Check(dir.ShellState.Draft && !dir.ShellState.Ready, "Preserve partial shell input.");
+        dir.ObserveInput("\r");
+        dir.Observe("\x1b]633;C\a");
+        Check(!dir.ShellState.Ready && dir.ShellState.Executing, "Executing is not a prompt.");
+        dir.Observe("\x1b]633;D;0\a\x1b]633;A\a$\x1b]633;B\a");
+        Check(dir.ShellState.Ready && !dir.ShellState.Executing, "Completed command returns to prompt.");
+        Check(RemoteDirectory.CdCommand("/a b/it's $HOME;다") == "cd '/a b/it'\\''s $HOME;다'\r",
+            "The path is a single quoted literal.");
+        foreach (var path in new[] { "home", "/a\nb", "/a\rb", "/a\u001bb", "/a/../b", "/x\u2028y" })
+            ExpectStoreError(() => RemoteDirectory.CdCommand(path));
+        ExpectStoreError(() => RemoteDirectory.CdCommand("/" + new string('\'', 1000)));
+    }
+
     private static void SftpArchiveV1()
     {
         using var dir = new Fixture();

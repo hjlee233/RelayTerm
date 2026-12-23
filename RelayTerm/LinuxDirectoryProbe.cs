@@ -6,7 +6,10 @@ internal static class LinuxDirectoryProbe
 {
     // The two direct children must be this exec channel and a single idle
     // foreground PTY session leader. Never search the host by user or recency.
-    internal const string Command = """
+    internal static readonly string Command = BuildCommand(false);
+    internal static readonly string ShellCommand = BuildCommand(true);
+
+    private static string BuildCommand(bool requireShell) => $$"""
         exec /bin/sh -c '
         set -efu
         export LC_ALL=C
@@ -18,6 +21,7 @@ internal static class LinuxDirectoryProbe
         else exit 1
         fi
         check_shell() {
+            {{(requireShell ? ShellChecks : "")}}
             stat=$(cat "/proc/$pid/stat") || exit 1
             set -- ${stat##*) }
             [ "$2" = "$PPID" ] && [ "$3" = "$pid" ] && [ "$4" = "$pid" ] &&
@@ -29,6 +33,13 @@ internal static class LinuxDirectoryProbe
         readlink "/proc/$pid/cwd"
         check_shell
         '
+        """;
+
+    // For a PTY write require a known POSIX shell, not just any foreground process.
+    private const string ShellChecks = """
+        case "$(readlink /proc/$pid/exe)" in */bash|*/zsh|*/dash|*/sh|*/ksh) ;; *) exit 1 ;; esac
+        children=$(cat /proc/$pid/task/$pid/children) || exit 1
+        [ -z "$children" ] || exit 1
         """;
 
     internal static string? Parse(string output)

@@ -55,6 +55,7 @@ public partial class MainWindow
 
     private void FillTree(object? selected = null)
     {
+        CancelSessionDrag();
         RefreshSavedTransfers();
         string filter = Search.Text.Trim().Replace('/', '\\');
         var collapsed = folders.Where(t => !t.IsExpanded).Select(t => (string)t.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -73,6 +74,7 @@ public partial class MainWindow
         bool Match(string text) => text.Contains(filter, StringComparison.OrdinalIgnoreCase);
         matches = store.Profiles.Where(p => Match(Path.Combine(p.Folder, p.Name)) || Match(p.Host)).ToList();
         var nodes = new Dictionary<string, TreeViewItem>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<(ItemCollection Parent, TreeViewItem Node)>();
         TreeViewItem? focus = null;
 
         ItemCollection Children(string folder)
@@ -85,7 +87,7 @@ public partial class MainWindow
                 node.IsExpanded = filter.Length != 0 || !collapsed.Contains(folder);
                 node.ContextMenu = FolderMenu(folder);
                 SelectOnRightClick(node);
-                Children(Path.GetDirectoryName(folder) ?? "").Add(node);
+                rows.Add((Children(Path.GetDirectoryName(folder) ?? ""), node));
                 nodes.Add(folder, node);
                 folders.Add(node);
                 if (selected is string path && path == folder) focus = node;
@@ -127,9 +129,13 @@ public partial class MainWindow
             };
             SelectOnRightClick(leaf);
             leaf.ContextMenu = SessionMenu(leaf);
-            Children(profile.Folder).Add(leaf);
+            rows.Add((Children(profile.Folder), leaf));
             if (selected is Profile target && profile == target) focus = leaf;
         }
+        // Each parent has its own sort mode, including the root.
+        foreach (var group in rows.GroupBy(r => SessionDrop.ParentOf(r.Node.Tag), StringComparer.OrdinalIgnoreCase))
+            foreach (var row in store.SortSiblings(group.Key, group, r => r.Node.Tag))
+                row.Parent.Add(row.Node);
         if (restore != null) RestoreTree(restore);
         else if (focus != null)
         {
@@ -174,6 +180,38 @@ public partial class MainWindow
         return item;
     }
 
+    private MenuItem SortMenu(string path, bool all)
+    {
+        string? scope = all ? null : path;
+        var menu = new MenuItem { Header = all ? "전체 목록 정렬" : "이 폴더만 정렬" };
+        var current = store.SortMode(scope);
+        void Add(string label, SessionSort mode)
+        {
+            var action = ActionItem(label, () =>
+            {
+                string? source = null;
+                if (mode == SessionSort.External && !store.HasExternalOrder)
+                {
+                    source = ChooseExternalFolder("정렬 순서만 읽을 외부 Sessions 폴더 또는 상위 폴더 선택");
+                    if (source == null) return;
+                }
+                if (!RunChange(() => store.SortSessions(scope, mode, source == null ? null : Catalog.Load(source)))) return;
+                FillTree(path);
+                Status.Text = $"{(all ? "전체 목록" : path)}  ·  {label}";
+            });
+            action.IsChecked = current == mode;
+            if (mode == SessionSort.External && !store.HasExternalOrder)
+                action.ToolTip = "외부 Sessions 폴더를 선택해 순서만 읽습니다. 세션 설정은 변경하지 않습니다.";
+            menu.Items.Add(action);
+        }
+        Add("이름 오름차순", SessionSort.Ascending);
+        Add("이름 내림차순", SessionSort.Descending);
+        menu.Items.Add(new Separator());
+        Add("사용자 지정 순서", SessionSort.Custom);
+        Add("외부 설정 순서", SessionSort.External);
+        return menu;
+    }
+
     private ContextMenu FolderMenu(string path) => new()
     {
         Items =
@@ -182,6 +220,9 @@ public partial class MainWindow
             new Separator(),
             ActionItem("새 세션…", () => EditProfile(null, path)),
             ActionItem("새 하위 폴더…", () => EditDirectory(null, path)),
+            new Separator(),
+            SortMenu(path, all: false),
+            SortMenu(path, all: true),
             new Separator(),
             BatchMenuItem("하위 세션 인증 및 SFTP 일괄 설정…", store.Profiles.Any(p => SessionStore.Under(p.Folder, path))),
             ActionItem("폴더 내보내기…", () => ExportScope([], [path], $"{path}  ·  하위 폴더 전체 내보내기")),
@@ -239,9 +280,9 @@ public partial class MainWindow
         else Status.Text = "편집할 세션이나 폴더를 선택하세요.";
     }
 
-    private void EditProfile(Profile? old, string parent)
+    private void EditProfile(Profile? old, string parent, bool showBookmarks = false)
     {
-        var updated = SessionDialog.EditSession(this, store, parent, old, out bool connect);
+        var updated = SessionDialog.EditSession(this, store, parent, old, out bool connect, showBookmarks);
         if (updated == null) return;
         RefreshAfterChange($"{updated.Name} 세션을 저장했습니다.", updated);
         if (connect) Open(updated);
@@ -280,14 +321,21 @@ public partial class MainWindow
         })) RefreshAfterChange("삭제했습니다. 백업 위치  " + store.LastBackup);
     }
 
-    private void ImportFolder(object sender, RoutedEventArgs e)
+    private string? ChooseExternalFolder(string title)
     {
-        var picker = new OpenFolderDialog { Title = "외부 설정 가져오기 · INI 파일이 있는 Sessions 폴더 또는 상위 폴더 선택" };
-        if (picker.ShowDialog(this) != true) return;
+        var picker = new OpenFolderDialog { Title = title };
+        if (picker.ShowDialog(this) != true) return null;
         string source = picker.FolderName;
         if (Path.GetFileName(source).Equals("Sessions", StringComparison.OrdinalIgnoreCase))
             source = Path.GetDirectoryName(source)!;
-        if (!Directory.Exists(Path.Combine(source, "Sessions"))) { Alert("Sessions 폴더 또는 그 상위 폴더를 선택하세요."); return; }
+        if (!Directory.Exists(Path.Combine(source, "Sessions"))) { Alert("Sessions 폴더 또는 그 상위 폴더를 선택하세요."); return null; }
+        return source;
+    }
+
+    private void ImportFolder(object sender, RoutedEventArgs e)
+    {
+        var source = ChooseExternalFolder("외부 설정 가져오기 · INI 파일이 있는 Sessions 폴더 또는 상위 폴더 선택");
+        if (source == null) return;
         RunChange(() =>
         {
             var incoming = store.ReadImport(source);

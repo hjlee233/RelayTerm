@@ -58,7 +58,7 @@ internal partial class SftpBrowserPane
             {
                 result += $" · 건너뜀 {skips:N0}개";
                 if (!disposed)
-                    MessageBox.Show(DialogOwner, $"{TabLabel.Text}   {Profile.Host}\n{result}\n\n" +
+                    MessageBox.Show(DialogOwner, $"{tabLabel}   {Profile.Host}\n{result}\n\n" +
                         string.Join("\n", skipped) + (skips > 10 ? $"\n외 {skips - 10}개" : ""),
                         "SFTP 업로드 결과", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -80,7 +80,7 @@ internal partial class SftpBrowserPane
     private OverwriteChoice ConfirmOverwrite(string path)
     {
         if (disposed || operation?.IsCancellationRequested != false) return OverwriteChoice.Cancel;
-        var answer = MessageBox.Show(DialogOwner, $"{TabLabel.Text}   {listedUser}@{Profile.Host}:{Profile.Port}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
+        var answer = MessageBox.Show(DialogOwner, $"{tabLabel}   {listedUser}@{Profile.Host}:{Profile.Port}\n{path}\n\n기존 파일을 교체할까요?\n아니요를 누르면 이 파일을 건너뜁니다.",
             Editing ? "이동 중 덮어쓰기 확인" : "덮어쓰기 확인", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No);
         return answer switch { MessageBoxResult.Yes => OverwriteChoice.Replace,
             MessageBoxResult.No => OverwriteChoice.Skip, _ => OverwriteChoice.Cancel };
