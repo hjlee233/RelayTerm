@@ -77,12 +77,10 @@ internal static partial class TabTests
             await edit;
             Check(page.Profile.Sftp.Bookmarks.Last() == new SftpBookmark("홈", "/home/lab") &&
                 Equals(page.Star.Content, "★"), "star saves current directory and refreshes state");
-            var remove = host.Dispatcher.InvokeAsync(() =>
-                Click(Application.Current.Windows.OfType<BookmarkDialog>().Single().Remove));
+            Check(page.Star.Foreground == page.FindResource("BookmarkFilled"), "bookmarked star uses the theme");
             Click(page.Star);
-            await remove;
-            Check(page.Profile.Sftp.Bookmarks.Length == 1 && Equals(page.Star.Content, "☆"),
-                "star removes current bookmark");
+            Check(page.Profile.Sftp.Bookmarks.Length == 1 && Equals(page.Star.Content, "☆") &&
+                page.Star.Foreground == page.FindResource("BookmarkEmpty"), "star removes bookmark immediately");
             Choose(page.BookmarkButton, 0);
             await Idle();
             Check(terminal.Commands.SequenceEqual(new[] { "cd '/srv/it'\\''s here'\r" }) &&

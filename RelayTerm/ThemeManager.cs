@@ -45,6 +45,16 @@ internal static class ThemeManager
             brush.Freeze();
             next[key] = brush;
         }
+        var field = TerminalPalette.Hex(theme.Colors["FieldBackground"]);
+        SolidColorBrush StarBrush(params string[] candidates)
+        {
+            var color = candidates.First(value => TerminalPalette.Contrast(value, field) >= 3);
+            var brush = new SolidColorBrush(TerminalPalette.Parse(color));
+            brush.Freeze();
+            return brush;
+        }
+        next["BookmarkFilled"] = StarBrush("#FFD700", "#805500", "#392800");
+        next["BookmarkEmpty"] = StarBrush("#C4C4C4", "#505050", "#1D1D1D");
         var look = theme.Appearance;
         next["UiFont"] = new FontFamily(look.UiFont + ", Malgun Gothic");
         next["TreeFont"] = new FontFamily(look.TreeFont + ", Malgun Gothic");

@@ -30,7 +30,7 @@ internal static partial class Program
             RemoteMoveTree, RemoteMoveSafety, RemoteMoveConflicts, RemoteMoveInterrupted,
             WheelScreenModes, WheelMouseReports, WheelPrecision, WheelControlStrings, WheelConPty,
             SearchOutput, SearchLimits, SearchMatches, InputSettingsBindings, InputSettingsPersistence, TabCycle, TabReject,
-            FileCommands, TextDetection, RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters
+            FileCommands, TextDetection, ViewCleanup, RouteCommands, NoActiveSession, FormatCommands, RejectControlCharacters
         ];
         var failures = 0;
         foreach (var test in cases)

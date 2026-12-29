@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -12,8 +11,6 @@ namespace RelayTerm;
 internal partial class SftpBrowserPane
 {
     private const long ViewLimit = 10 * 1024 * 1024;
-    // shortcut: copies survive a crash until Windows clears %TEMP%; sweep old folders at startup if that matters.
-    private static readonly string ViewRoot = Path.Combine(Path.GetTempPath(), "RelayTerm-view", Environment.ProcessId.ToString());
 
     // Set by the window: puts a command into its input box without sending it.
     internal Func<string, bool>? InsertCommand { get; set; }
@@ -95,15 +92,17 @@ internal partial class SftpBrowserPane
         bool error = false;
         try
         {
-            var content = new MemoryStream();
-            await Task.Run(() => files.WriteAsync(entry, content, _ => { }, stop.Token), stop.Token);
-            var bytes = content.ToArray();
-            if (!ShellCommands.IsText(bytes)) throw new InvalidDataException("텍스트 파일이 아닙니다.");
-            var folder = Directory.CreateDirectory(Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")));
-            var path = Path.Combine(folder.FullName, RemoteFiles.LocalName(entry.Name) ? entry.Name : "view.txt");
-            await File.WriteAllBytesAsync(path, bytes, stop.Token);
-            // Notepad has no view mode; the attribute makes it refuse to save over this copy.
-            File.SetAttributes(path, FileAttributes.ReadOnly);
+            TransferStateChanged?.Invoke(this, Info.Text);
+            var bytes = await Task.Run(async () =>
+            {
+                using var content = new MemoryStream((int)entry.Size);
+                await files.WriteAsync(entry, content, _ => { }, stop.Token);
+                if (!ShellCommands.IsText(content.GetBuffer().AsSpan(0, (int)content.Length)))
+                    throw new InvalidDataException("UTF-8 또는 BOM이 있는 UTF-16 텍스트만 열 수 있습니다.");
+                return content.ToArray();
+            }, stop.Token);
+            var path = await ViewCopies.Current.SaveAsync(bytes, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
             start.ArgumentList.Add(path);
             Process.Start(start)?.Dispose();
@@ -118,17 +117,5 @@ internal partial class SftpBrowserPane
         Message(outcome, error);
         FinishOperation();
         TransferStateChanged?.Invoke(this, outcome);
-    }
-
-    internal static void ClearViewFiles()
-    {
-        try
-        {
-            if (!Directory.Exists(ViewRoot)) return;
-            foreach (var path in Directory.EnumerateFiles(ViewRoot, "*", SearchOption.AllDirectories))
-                File.SetAttributes(path, FileAttributes.Normal);
-            Directory.Delete(ViewRoot, true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
     }
 }

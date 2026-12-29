@@ -9,6 +9,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <Compile Include="../RelayTerm/ShellCommands.cs" Link="ShellCommands.cs" />
+    <Compile Include="../RelayTerm/ViewCopies.cs" Link="ViewCopies.cs" />
     <Compile Include="../RelayTerm/PasswordVault.cs" Link="PasswordVault.cs" />
     <Compile Include="../RelayTerm/HostTrust.cs" Link="HostTrust.cs" />
     <Compile Include="../RelayTerm/Profiles.cs" Link="Profiles.cs" />

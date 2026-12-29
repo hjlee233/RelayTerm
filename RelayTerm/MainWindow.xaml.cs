@@ -33,7 +33,6 @@ public partial class MainWindow : Window
             Reload();
         };
         Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= TerminalMessage;
-        Closed += (_, _) => SftpBrowserPane.ClearViewFiles();
         ContentRendered += CheckAtStartup;
         Deactivated += (_, _) => CancelTabDrag();
         SizeChanged += (_, _) =>

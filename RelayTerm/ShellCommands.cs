@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 
 namespace RelayTerm;
 
@@ -41,15 +42,31 @@ internal static class ShellCommands
 
     internal static string Compress(string directory, string archive, IEnumerable<string> names)
     {
-        var target = Quote(Child(directory, archive));
-        // "./" keeps a name that starts with '-' from being read as a zip option.
-        if (Zip(archive))
-            return $"(cd {Quote(directory)} && zip -r {target} {string.Join(' ', names.Select(n => Quote(n.StartsWith('-') ? "./" + n : n)))})";
+        // Create privately on the same filesystem. ln -T fails atomically if the name
+        // is already occupied, including by a directory or dangling symlink.
+        var zip = Zip(archive);
+        var temp = zip ? "\"$rt_tmp/out.zip\"" : "\"$rt_tmp/out.tar\"";
+        var inputs = string.Join(' ', names.Select(n => Quote(n.StartsWith('-') ? "./" + n : n)));
         var mode = archive.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) ? "-cf" : "-czf";
-        return $"tar {mode} {target} -C {Quote(directory)} -- {string.Join(' ', names.Select(Quote))}";
+        var pack = zip ? $"zip -ry {temp} {inputs}" : $"tar {mode} {temp} -- {inputs}";
+        return $"(cd {Quote(directory)} && rt_tmp=$(mktemp -d ./.relayterm.XXXXXXXXXX) && " +
+            $"trap 'rm -f {temp}; rmdir \"$rt_tmp\"' EXIT && {pack} && ln -T -- {temp} {Quote("./" + archive)})";
     }
 
-    // Binary files contain NUL bytes. UTF-16 text does too, but announces itself with a BOM.
-    internal static bool IsText(ReadOnlySpan<byte> content) =>
-        content is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..] || !content.Contains((byte)0);
+    internal static bool IsText(ReadOnlySpan<byte> content)
+    {
+        Encoding encoding = content switch
+        {
+            [0xFF, 0xFE, ..] => new UnicodeEncoding(false, true, true),
+            [0xFE, 0xFF, ..] => new UnicodeEncoding(true, true, true),
+            _ => new UTF8Encoding(false, true)
+        };
+        try
+        {
+            foreach (char c in encoding.GetString(content))
+                if (char.IsControl(c) && c is not ('\r' or '\n' or '\t' or '\f')) return false;
+            return true;
+        }
+        catch (DecoderFallbackException) { return false; }
+    }
 }

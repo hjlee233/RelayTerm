@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 
@@ -46,8 +45,7 @@ internal partial class SftpBrowserPane
         Star.IsEnabled = CanSelect && directory == PathBox.Text && RemoteDirectory.SafePath(PathBox.Text);
         var mark = Profile.Sftp.Bookmarks.FirstOrDefault(item => item.Path == PathBox.Text);
         Star.Content = mark == null ? "☆" : "★";
-        // Fixed colors: theme accents are not yellow or gray in every theme.
-        Star.Foreground = mark == null ? Brushes.Gray : Brushes.Gold;
+        Star.SetResourceReference(Control.ForegroundProperty, mark == null ? "BookmarkEmpty" : "BookmarkFilled");
         Star.ToolTip = mark == null ? "현재 폴더를 북마크에 추가" : $"북마크 삭제 · {mark.Name}";
     }
 

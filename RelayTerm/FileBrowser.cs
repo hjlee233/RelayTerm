@@ -105,13 +105,15 @@ public partial class MainWindow
     }
 
     // Fills the command box for the current tab only; the user still presses Enter.
-    private bool InsertCommand(string command)
+    private bool InsertCommand(Tab source, string command)
     {
         if (!string.IsNullOrWhiteSpace(Input.Text) && Input.Text != command &&
             !Confirm("명령 입력란의 내용을 바꿀까요?\n\n" + command)) return false;
+        if (source != active || !source.Terminal.IsRunning || closingTabs) return false;
         OnlyCurrent.IsChecked = true;
-        UpdateTargets();
+        sftpCommandTab = new(source);
         Input.Text = command;
+        UpdateTargets();
         Input.CaretIndex = command.Length;
         FocusCommands(this, new RoutedEventArgs());
         return true;
@@ -178,7 +180,7 @@ public partial class MainWindow
             pane.CurrentTab = () => selected == active && selected.Browser == pane && BrowserHost.Content == pane &&
                 selected.Profile == pane.Profile && selected.Terminal.IsRunning && !closingTabs;
             pane.MayWrite = () => pane.CurrentTab() && CanUpload(selected);
-            pane.InsertCommand = command => pane.CurrentTab() && InsertCommand(command);
+            pane.InsertCommand = command => pane.CurrentTab() && InsertCommand(selected, command);
             pane.SaveNavigation = settings => SaveBrowserPreferences(selected, pane, settings);
             if (selected.StoredProfile?.SameTarget(profile) == true)
                 pane.ManageBookmarks = () =>

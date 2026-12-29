@@ -138,6 +138,30 @@ internal static partial class TabTests
         var page = browsers[0];
         await Until(() => host.Content == page && page.Files.Items.Count == 7 && page.PathBox.Text == "/home/lab",
             "shows current folder, hidden files and links");
+        var draft = Find<TextBox>("Input");
+        draft.Clear();
+        page.InsertCommand = command => (bool)Call("InsertCommand", tabs[0], command);
+        page.Files.SelectedIndex = 3;
+        page.EditItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(draft.Text == "vi '/home/lab/.profile'" && !Find<RadioButton>("AllTabs").IsEnabled &&
+            Find<Button>("SendButton").IsEnabled, "SFTP command is staged for the original tab only");
+        draft.AppendText(" ");
+        Call("Select", tabs[1], false);
+        Call("SendClick", window, new RoutedEventArgs());
+        Check(!Find<Button>("SendButton").IsEnabled && draft.Text.Length > 0 &&
+            Find<TextBlock>("Status").Text.Contains("SFTP"), "SFTP draft cannot be sent from a second same-host tab");
+        Call("Select", tabs[0], false);
+        await Until(() => host.Content == page && page.Files.IsEnabled, "original tab restored");
+        Check(Find<Button>("SendButton").IsEnabled, "original tab can send SFTP draft");
+        draft.Clear();
+        Check(Find<RadioButton>("AllTabs").IsEnabled, "clearing the draft restores normal group commands");
+        page.Files.SelectedIndex = 4;
+        page.ViewItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(test[0].Rendered.Count == 0 && page.Info.Text.Contains("10 MiB"), "view size checked before download");
+        page.Files.SelectedIndex = 3;
+        page.ViewItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(() => !page.Downloading && page.Info.Text.Contains("UTF-8"), "binary rejected before launching Notepad");
+        test[0].Rendered.Clear();
         page.Files.SelectedIndex = 6;
         Check(!page.Download.IsEnabled, "File browser cannot download a standalone link");
         page.Files.SelectedIndex = 0;
@@ -149,6 +173,12 @@ internal static partial class TabTests
         {
             ThemeManager.Apply((UiTheme)ThemeItem(choice).Tag);
             await Task.Delay(70);
+            foreach (var key in new[] { "BookmarkEmpty", "BookmarkFilled" })
+            {
+                var brush = (System.Windows.Media.SolidColorBrush)page.FindResource(key);
+                Check(TerminalPalette.Contrast(TerminalPalette.Hex(brush.Color),
+                    TerminalPalette.Hex(ThemeManager.Current.Colors["FieldBackground"])) >= 3, choice + " " + key);
+            }
             CaptureSettings(side, "Browser" + choice);
         }
         ThemeManager.Apply(theme);

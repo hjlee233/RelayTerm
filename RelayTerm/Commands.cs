@@ -12,6 +12,11 @@ public partial class MainWindow
     private static readonly HashSet<Scope> warnedScopes = [];
     private Scope Mode => AllTabs.IsChecked == true ? Scope.All : OnlyVisible.IsChecked == true ? Scope.Visible : Scope.Current;
 
+    // Reconnect can reuse the same number and profile, but never the same Tab.
+    private WeakReference<Tab>? sftpCommandTab;
+    private bool WrongCommandTarget => sftpCommandTab != null &&
+        (Mode != Scope.Current || !sftpCommandTab.TryGetTarget(out var source) || source != active);
+
     private Tab[] Candidates()
     {
         var ids = Dispatch.Targets(tabs.Select(t => new Endpoint(t.Id, visible.Contains(t), t.Terminal.IsRunning)), active?.Id, Mode).ToHashSet();
@@ -44,7 +49,9 @@ public partial class MainWindow
             "클릭하여 대상 확인 및 일괄 전송 제외 설정\n" +
             string.Join("\n", candidates.Take(8).Select(t => (Included(t) ? "" : "[제외] ") + TargetInfo(t))) +
             (candidates.Length > 8 ? $"\n외 {candidates.Length - 8}개" : "");
-        SendButton.IsEnabled = targets.Length > 0 && !string.IsNullOrWhiteSpace(Input.Text);
+        OnlyVisible.IsEnabled = AllTabs.IsEnabled = sftpCommandTab == null;
+        if (WrongCommandTarget) LoginNotice.Text = "  ·  SFTP 원래 탭에서만 전송 가능";
+        SendButton.IsEnabled = !WrongCommandTarget && targets.Length > 0 && !string.IsNullOrWhiteSpace(Input.Text);
     }
 
     private void ShowTargets(object sender, RoutedEventArgs e)
@@ -66,7 +73,14 @@ public partial class MainWindow
     private void InputChanged(object sender, TextChangedEventArgs e)
     {
         InputHint.Visibility = Shown(Input.Text.Length == 0);
-        SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) && Targets().Length > 0;
+        if (sftpCommandTab != null && Input.Text.Length == 0)
+        {
+            sftpCommandTab = null;
+            UpdateTargets();
+            // Undo must not bring back an unbound server command after clearing the box.
+            Dispatcher.InvokeAsync(() => { Input.IsUndoEnabled = false; Input.IsUndoEnabled = true; });
+        }
+        SendButton.IsEnabled = !WrongCommandTarget && !string.IsNullOrWhiteSpace(Input.Text) && Targets().Length > 0;
     }
     private void ScopeChanged(object sender, RoutedEventArgs e)
     {
@@ -95,6 +109,11 @@ public partial class MainWindow
 
     private void SendClick(object sender, RoutedEventArgs e)
     {
+        if (WrongCommandTarget)
+        {
+            Status.Text = "SFTP 명령을 만든 탭으로 돌아가거나 입력란을 비우고 다시 선택하세요.";
+            return;
+        }
         var targets = Targets();
         if (targets.Length == 0)
         {

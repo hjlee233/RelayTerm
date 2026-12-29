@@ -35,6 +35,7 @@ public partial class App : Application
                     return;
                 }
             }
+            ViewCopies.Current.Sweep();
             var window = new MainWindow();
             if (UpdateWorker.Portable && args.Length == 3 && (Trial || mode == "--relayterm-restored") &&
                 int.TryParse(args[2], out int pid) && Guid.TryParseExact(args[1], "N", out _))
@@ -73,6 +74,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ViewCopies.Current.Dispose();
         installation?.Dispose();
         base.OnExit(e);
     }

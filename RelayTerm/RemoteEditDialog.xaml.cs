@@ -43,7 +43,7 @@ internal partial class RemoteEditDialog : Window
         if (compress)
         {
             Title = "SFTP 압축";
-            Heading.Text = $"압축 파일 이름 (선택 {selected.Length:N0}개 · .tar.gz, .tar, .zip)";
+            Heading.Text = $"압축 파일 이름 (선택 {selected.Length:N0}개 · .tar.gz, .tgz, .tar, .zip)";
             ApplyButton.Content = "명령 입력";
             EntryName.Text = (selected.Length == 1 ? selected[0].Name : "archive") + ".tar.gz";
         }
